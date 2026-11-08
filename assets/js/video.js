@@ -476,7 +476,7 @@ async function submitVideoTask(modelKey, prompt, size, k, signal, opts) {
     body.images && body.images[0] ? ('| 类型=' + (String(body.images[0]).indexOf('data:') === 0 ? 'base64(' + body.images[0].length + ' 字符)' : 'URL')) : '',
     '| 首帧 first_frame=' + (body.first_frame ? '有(' + body.first_frame.length + ' 字符)' : '无'),
     '| 提示词前 40 字=' + finalPrompt.slice(0, 40));
-  const maxRetry = 30;   // Agnes 免费队列/RPM 严格，加长重试次数等队列排空
+  const maxRetry = 50;   // Agnes 免费队列/RPM 严格，加长重试次数等队列排空
   let sd = null;
   for (let attempt = 1; attempt <= maxRetry; attempt++) {
     let sub;

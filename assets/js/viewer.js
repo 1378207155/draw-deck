@@ -31,6 +31,18 @@ function groupNameOf(url) {
   return name;
 }
 
+// 由图片 URL 反查所属模型 key（下载命名用），找不到返回空串
+function modelKeyOf(url) {
+  let key = '';
+  document.querySelectorAll('#result .model-sec').forEach(sec => {
+    if (key) return;
+    sec.querySelectorAll('.gen-slot img').forEach(img => {
+      if (img.dataset.full === url) key = sec.dataset.model;
+    });
+  });
+  return key;
+}
+
 function buildLbGroups() {
   const rail = document.getElementById('lbRail');
   const wrap = document.getElementById('lbGroups');
@@ -118,7 +130,8 @@ function downloadImage(url) {
   const isData = url.indexOf('data:') === 0;
   const target = imgUrl(url, 'download');   // 同源 /img 代理（原图，不带 w），可 fetch 成 blob
   const ext = isData ? 'png' : 'jpg';
-  const name = 'image_' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.' + ext;
+  const _ts = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '-').slice(0, 19);
+  const name = modelAbbr(modelKeyOf(url)) + '_' + _ts + '.' + ext;
   fetch(target)
     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
     .then(blob => {

@@ -235,11 +235,11 @@ const SIZE_FIXED_CF_FLUX = '1024x1024';
 const MODEL_SIZES = {
   // 智谱 cogview-3-flash（docs.bigmodel.cn「图像生成」size 说明）：
   // 官方枚举 7 个；自定义要求边长 512–2048、16 的倍数、总像素 ≤2^21（2048x1024 恰好等于上限）
-  cogview:   ['1440x720', '720x1440', '1024x1024', '768x1344', '864x1152', '1344x768', '1152x864', '2048x1024', '1024x2048'],
+  cogview:   ['1440x720', '720x1440', '1024x1024', '768x1344', '864x1152', '1344x768', '1152x864'],
   // 商汤日日新 U1.5 Lite：官方 API 规则为「边长 512–4096、均为 32 的倍数、最大 3:1」，官方 SDK 另有一套
   // 预设桶（最宽 16:9、最高 9:21，比新闻页更紧且两处口径冲突）。这里直接采用官方 SDK 的桶值，最稳。
   // 来源：sensetime 官网参数说明 + OpenSenseNova/SenseNova-Skills 的 SDK 桶表
-  sensenova: ['2048x2048', '1344x1344', '1792x992', '864x2048', '2752x1536', '1344x3136', '4096x4096', '4096x2304', '1755x4096'],
+  sensenova: ['2048x2048', '1344x1344', '1792x992', '864x2048', '2752x1536', '1344x3136', '4096x4096', '4096x2304'],
   // Agnes 2.1（wiki.agnes-ai.com「agnes-image-21-flash」）：下面是官方原生档位（1K/2K），
   // 非原生精确尺寸会被自动归一到最接近的档位+宽高比（例如 1440x720 会落到 1312x736），故不再提供
   agnes21:   ['1024x1024', '1152x864', '864x1152', '1312x736', '736x1312', '1248x832', '832x1248', '1024x768', '768x1024', '2048x2048', '2304x1728', '1728x2304', '2624x1472', '1472x2624'],
@@ -471,6 +471,21 @@ const MODEL_LIST = [
 function modelLabel(key) {
   const m = MODEL_LIST.find(x => x.key === key);
   return m ? m.label : key;
+}
+
+// 下载文件名用两位缩写（小写）：zp 智谱 / st 商汤 / a1·a2 Agnes / fl  Flux1 / cl CF SDXL-Lightning / cb CF SDXL-Base / ms 魔搭
+const MODEL_ABBR = {
+  cogview: 'zp',
+  sensenova: 'st',
+  agnes21: 'a1',
+  agnes25: 'a2',
+  cfFlux: 'fl',
+  cfSdxl: 'cl',
+  cfSdxlBase: 'cb',
+  msZimg: 'ms',
+};
+function modelAbbr(key) {
+  return MODEL_ABBR[key] || 'img';
 }
 
 function keyForModel(key) {
