@@ -1,12 +1,10 @@
-# DrawDeck — 多模型 AI 创作（生图 + 生视频）
+# 多模型 AI 创作（生图 + 生视频）
 
-聚合智谱 / 商汤 / Agnes / Cloudflare / 魔搭 五家图像模型 + Agnes 视频模型，内置提示词中英互译、图生提示词、提示词库、多场景文生视频、角色设定图、参考图、动态背景的一体化 Web 工具。
+聚合商汤 / Agnes / Cloudflare / 魔搭 四家图像模型 + Agnes 视频模型，内置提示词库、多场景文生视频、角色设定图、参考图、动态背景的一体化 Web 工具。
 
 ## 功能
 
-- **文生图**：多模型聚合（智谱 CogView-3-Flash、商汤日日新 U1.5 Lite、Cloudflare Flux1 / SDXL-Lightning / SDXL-Base、Agnes Image 2.1 / 2.5 Flash、魔搭 Z-Image Turbo），单选/多选，自定义尺寸与张数，多组并发生成，按模型分组展示。
-- **提示词中英互译**：Chrome 内置 Translator API 端侧翻译（不联网、数据不出设备），提示词 / 翻译结果双栏滑动切换。
-- **图生提示词（反推）**：上传图片，视觉模型识别并生成提示词，可一键「📝 填入文生图」；支持智谱 glm-4.6v-flash / 商汤 / Agnes / 魔搭。
+- **文生图**：多模型聚合（商汤日日新 U1.5 Lite、Agnes Image 2.1 / 2.5 Flash、魔搭 Z-Image Turbo），单选/多选，自定义尺寸与张数，多组并发生成，按模型分组展示。
 - **文生视频**：Agnes Video 2.5 Flash，多场景 + 场景衔接（一镜到底），720P、4–12 秒，结果集中展示、可批量下载。
 - **角色设定图 / 参考图**：生成并共享角色设定图，跨场景保持角色一致；参考图支持 URL 或本地上传。
 - **提示词库**：生成历史本地保存，中英双语、可复用。
@@ -21,6 +19,7 @@ image-create/
 ├─ image-view.html      页面骨架（HTML 结构 + 弹层）
 ├─ assets/
 │  ├─ style.css           全局样式
+│  ├─ gallery.json        灵感画廊数据（图片地址 + 对应提示词，本地 txt 生成；页面每次随机取 4 张）
 │  └─ js/                 模块化脚本（common → image → viewer → video → init）
 ├─ lib/                 Three.js / Vanta 等本地库（离线可用）
 ├─ functions/           Cloudflare Pages Functions（部署到 CF 时生效）
@@ -53,9 +52,8 @@ image-create/
 
 各家 API Key 在「API Key」页签填写，存本机 localStorage，**各自用自己的 Key**，请求经 Functions 透传到上游（Bearer Token 原样转发）。
 
-- 智谱 / 商汤 / Agnes / 魔搭：走对应 Function 转发（浏览器无法直连这些上游的 CORS）。
+- 商汤 / Agnes / 魔搭：走对应 Function 转发（浏览器无法直连这些上游的 CORS）。
 - Cloudflare：需填 **API Token + 账户 ID**，账户 ID 经 `X-CF-Account-Id` 头传给 Function 拼路径；留空则用 `functions/_lib.js` 里的 `DEFAULT_CF_ACCOUNT` 兜底。
-- 图生提示词（反推）：支持智谱 glm-4.6v-flash、商汤、Agnes、魔搭（默认魔搭 `Qwen/Qwen3.8-27B`，可改成任意魔搭视觉模型名）。
 - 文生视频：只用 Agnes **Video 2.5 Flash**，与 Agnes 图片共用同一个 Key。
 
 ## 安全提醒

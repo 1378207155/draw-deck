@@ -1,16 +1,32 @@
-const API = "https://open.bigmodel.cn/api/paas/v4";
 const API_SENSE = "https://token.sensenova.cn";
-const MODEL_COGVIEW = "cogview-3-flash";
 const MODEL_SENSE = "sensenova-u1.5-lite";
 const MODEL_AGNES_21 = "agnes-image-2.1-flash";
 const MODEL_AGNES_25 = "agnes-image-2.5-flash";
 const API_AGNES = "https://api.agnes-ai.cn";
-const MODEL_CF_FLUX = "@cf/black-forest-labs/flux-1-schnell";        // 固定 1024x1024，返回 base64 JSON
-const MODEL_CF_SDXL = "@cf/bytedance/stable-diffusion-xl-lightning"; // 尺寸可调，直接返回图片字节
+const MODEL_CF_KLEIN_4B = "@cf/black-forest-labs/flux-2-klein-4b";   // multipart/form-data，width/height 256-1920，steps 固定 4
+const MODEL_CF_KLEIN_9B = "@cf/black-forest-labs/flux-2-klein-9b";   // 同上，9B 质量更高
 const MODEL_MS_ZIMG = "Tongyi-MAI/Z-Image-Turbo";   // 异步任务制（提交→轮询）
+const MODEL_MS_QWEN21 = "Qwen/Qwen-Image-2.1";      // 文生图（异步）
+const MODEL_MS_KREA2 = "krea/Krea-2-Turbo";         // 文生图（异步）
+const MODEL_MS_MOSS = "OpenMOSS/MOSS-Image-SFT";    // 文生图（异步）
+const MODEL_MS_FIBO = "briaai/Fibo-2.0-edit-turbo"; // 图像编辑（异步，需参考图 image_url）
 const API_CF = "https://api.cloudflare.com";
 const API_MS = "https://api-inference.modelscope.cn";
-const MODEL_CF_SDXL_BASE = "@cf/stabilityai/stable-diffusion-xl-base-1.0"; // 固定 1024x1024，返回图片字节
+
+// 是否 Cloudflare 系模型（共用 keyCF 与 /cf/run 转发通道）
+function isCFKey(mk) { return mk === 'cfKlein4b' || mk === 'cfKlein9b'; }
+// 是否魔搭系模型（共用 keyMS 与 /ms/v1 异步转发通道）
+function isMSKey(mk) { return mk === 'msZimg' || mk === 'msQwen21' || mk === 'msKrea2' || mk === 'msMoss' || mk === 'msFibo'; }
+// 魔搭异步通道下，按模型 key 解析真实 modelId
+function msModelId(mk) {
+  switch (mk) {
+    case 'msQwen21': return MODEL_MS_QWEN21;
+    case 'msKrea2': return MODEL_MS_KREA2;
+    case 'msMoss': return MODEL_MS_MOSS;
+    case 'msFibo': return MODEL_MS_FIBO;
+    default: return MODEL_MS_ZIMG;
+  }
+}
 
 function gcd2(a, b) { while (b) { const t = a % b; a = b; b = t; } return a; }
 function sizeLabel(v) {
@@ -21,39 +37,12 @@ function sizeLabel(v) {
   return w + '×' + h + '（' + ratio + ' ' + orient + '）';
 }
 
-function isLocalBase(base) {
-  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(String(base).trim());
-}
-
-async function probeLocal(base) {
-  try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 2500);
-    const r = await fetch(base.replace(/\/+$/, '') + '/ping', { signal: ctrl.signal });
-    clearTimeout(t);
-    return r.ok;
-  } catch (e) {
-    return false;
-  }
-}
-
-// —— file:// 直开时的本地代理检查（generate 与 describe 共用）——
-// 需要代理但未填/连不上时返回错误文案；无需代理或连得上则返回 null。
-async function checkLocalProxyNeeded(needProxy) {
-  if (!needProxy || location.protocol.startsWith('http')) return null;
-  const proxy = document.getElementById('corsProxy').value.trim();
-  if (!proxy) return '⚠️ 该模型不支持浏览器直连：请用本地服务（双击 start.bat 后访问 http://localhost:8000）或部署到 Cloudflare 后用 https 访问；file:// 直开需在下方「CORS 代理地址」填转发路径。';
-  if (isLocalBase(proxy) && !(await probeLocal(proxy))) return '⚠️ 转发服务连不上：CORS 代理填的是 ' + proxy.replace(/\/+$/, '') + '，但该地址无响应。本地请启动 server.py（双击 start.bat）；或清空「CORS 代理地址」框。';
-  return null;
-}
-
-const TAB_HASHES = ['image', 'reverse', 'keys', 'video'];   // 标签 ↔ URL hash（刷新保持当前标签用）
+const TAB_HASHES = ['image', 'video', 'keys'];   // 标签 ↔ URL hash（刷新保持当前标签用）
 function switchTab(i, el) {
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(t => t.classList.remove('active'));
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('show'));
-  (el || document.querySelectorAll('.tab')[i]).classList.add('active');
+  (el || document.querySelectorAll('.nav-item')[i]).classList.add('active');
   document.getElementById('panel'+i).classList.add('show');
-  if (i === 0 && typeof movePromptPill === 'function') movePromptPill();   // 切到文生图：定位提示词/翻译药丸
   // 同步 URL hash（replaceState 不产生历史记录）：刷新后停留在当前标签
   try { history.replaceState(null, '', '#' + TAB_HASHES[i]); } catch (e) {}
 }
@@ -83,12 +72,12 @@ function sleepStoppable(ms, signal, stopped) {
 
 // 各模型的提示词长度上限（字符）。超出时只截断「该模型自己的请求」，不影响其他模型
 const PROMPT_MAX_AGNES = 9000;   // Agnes Image 2.0 / 2.1
-const PROMPT_MAX_CF_FLUX = 2048; // Cloudflare Flux1
+const PROMPT_MAX_CF_FLUX = 2048; // Cloudflare FLUX 系列（Klein 4B/9B）
 const PROMPT_MAX_MS = 4000;      // 魔搭 Z-Image Turbo
 function promptLimitFor(mk) {
   if (mk === 'agnes21' || mk === 'agnes25') return PROMPT_MAX_AGNES;
-  if (mk === 'cfFlux') return PROMPT_MAX_CF_FLUX;
-  if (mk === 'msZimg') return PROMPT_MAX_MS;
+  if (isCFKey(mk)) return PROMPT_MAX_CF_FLUX;
+  if (isMSKey(mk)) return PROMPT_MAX_MS;
   return null;
 }
 // 截断时优先保住结尾自动追加的质量词（generate() 加的那串），避免超长时把 quality 词切掉
@@ -132,12 +121,9 @@ function loadScript(src) {
 }
 
 // 记住 Key（四模型）
-const keyZhipu = document.getElementById('keyZhipu');
 const keySense = document.getElementById('keySense');
 const keyAgnes = document.getElementById('keyAgnes');
 const keyCF = document.getElementById('keyCF');
-const savedZ = localStorage.getItem('zhipu_key');
-if (savedZ) keyZhipu.value = savedZ;
 const savedS = localStorage.getItem('sensenova_key');
 if (savedS) keySense.value = savedS;
 const savedA = localStorage.getItem('agnes_key');
@@ -152,7 +138,7 @@ const savedMS = localStorage.getItem('ms_key');
 if (savedMS) keyMS.value = savedMS;
 
 // Key 输入失焦/回车即保存，不必等点「生成」
-const keyStorageMap = { keyZhipu: 'zhipu_key', keySense: 'sensenova_key', keyAgnes: 'agnes_key', keyCF: 'cf_key', keyCFAccount: 'cf_account', keyMS: 'ms_key' };
+const keyStorageMap = { keySense: 'sensenova_key', keyAgnes: 'agnes_key', keyCF: 'cf_key', keyCFAccount: 'cf_account', keyMS: 'ms_key' };
 function saveKeysNow() {
   const remember = document.getElementById('remember').checked;
   Object.keys(keyStorageMap).forEach(function (id) {
@@ -176,10 +162,9 @@ function selectedModels() {
 }
 function isSense() { return selectedModels().includes('sensenova'); }
 function isAgnes() { return selectedModels().includes('agnes21') || selectedModels().includes('agnes25'); }
-function isCF() { return selectedModels().includes('cfFlux') || selectedModels().includes('cfSdxl') || selectedModels().includes('cfSdxlBase'); }
-function isMS() { return selectedModels().includes('msZimg'); }
+function isCF() { return selectedModels().some(isCFKey); }
+function isMS() { return selectedModels().some(isMSKey); }
 function isAll() { return selectedModels().length >= 2; }
-function needsLocalProxy() { return isSense() || isAgnes() || isCF() || isMS(); }
 let singleMode = false; // 默认多选；true 时勾选互斥（单选）
 function checkAllModels(on) {
   const boxes = document.querySelectorAll('input.model-check');
@@ -192,13 +177,75 @@ function checkAllModels(on) {
   toggleKeyUI();
   updatePickSummary();
   saveModels();
+  if (typeof pruneRefForSelection === 'function') pruneRefForSelection();   // 全选/清空触发多选变化，静默清除参考图
 }
+// ---------- 下拉弹层（即梦式）：无全屏遮罩，面板锚定在触发按钮下方 ----------
+// 点击面板外 / 再点触发按钮 / Esc / 页面滚动 均关闭
+const _dropHandlers = new Map();
+function positionDropdown(card, anchorEl) {
+  const r = anchorEl.getBoundingClientRect();
+  const margin = 10;
+  const gap = 4;
+  const cw = card.offsetWidth || 520;
+  let left = r.left;
+  if (left + cw > window.innerWidth - margin) left = Math.max(margin, window.innerWidth - margin - cw);
+  if (left < margin) left = margin;
+  // 清空上一次的方向/高度约束
+  card.style.top = 'auto';
+  card.style.bottom = 'auto';
+  card.style.maxHeight = '';
+  const spaceBelow = window.innerHeight - margin - r.bottom;   // 按钮下方可用高度
+  const spaceAbove = r.top - margin;                            // 按钮上方可用高度
+  if (spaceBelow >= spaceAbove) {
+    // 向下展开：贴着按钮底边，高度收缩到可用空间内（超出则内部滚动）
+    card.style.top = (r.bottom + gap) + 'px';
+    card.style.maxHeight = Math.max(140, spaceBelow - gap) + 'px';
+  } else {
+    // 向上展开：贴着按钮顶边，同样收缩 + 滚动
+    card.style.bottom = (window.innerHeight - r.top + gap) + 'px';
+    card.style.maxHeight = Math.max(140, spaceAbove - gap) + 'px';
+  }
+  card.style.left = left + 'px';
+}
+function openDrop(overlay, anchorEl) {
+  if (!overlay) return;
+  if (overlay.classList.contains('show')) { closeDrop(overlay); return; }   // 再点触发按钮 = 关闭
+  closeAllDrops();   // 同一时间只开一个下拉
+  overlay.classList.add('show');
+  if (anchorEl) anchorEl.classList.add('drop-active');   // 触发按钮保持"选中"外观（同 hover）
+  const panel = overlay.querySelector('.picker-card') || overlay;   // 定位的是内层卡片（overlay 是 pointer-events:none 的定位层）
+  positionDropdown(panel, anchorEl);
+  const onDown = function (e) {
+    if (overlay.contains(e.target)) return;
+    if (anchorEl && anchorEl.contains(e.target)) return;
+    closeDrop(overlay);
+  };
+  _dropHandlers.set(overlay, { onDown: onDown, anchor: anchorEl });
+  setTimeout(function () { document.addEventListener('mousedown', onDown); }, 0);
+}
+function closeDrop(card) {
+  if (!card) return;
+  card.classList.remove('show');
+  const h = _dropHandlers.get(card);
+  if (h) {
+    document.removeEventListener('mousedown', h.onDown);
+    if (h.anchor) h.anchor.classList.remove('drop-active');
+    _dropHandlers.delete(card);
+  }
+}
+function closeAllDrops() { _dropHandlers.forEach(function (h, card) { closeDrop(card); }); }
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeAllDrops(); });
+window.addEventListener('scroll', function (e) {   // 页面滚动时关闭（面板内滚动不触发）
+  if (e.target === document || e.target === document.documentElement || e.target === document.body) closeAllDrops();
+}, true);
+window.addEventListener('resize', closeAllDrops);
+
 function openModelPicker() {
   updatePickSummary();
-  document.getElementById('modelPicker').classList.add('show');
+  openDrop(document.getElementById('modelPicker'), document.getElementById('btnModelPick'));
 }
 function closeModelPicker() {
-  document.getElementById('modelPicker').classList.remove('show');
+  closeDrop(document.getElementById('modelPicker'));
   updatePickSummary(); // 关闭弹层时兜底刷新外部按钮数量
 }
 function updatePickSummary() {
@@ -209,33 +256,23 @@ function updatePickSummary() {
   const c = document.getElementById('pickCount');
   if (c) c.textContent = '已选 ' + n + ' 个模型 · ' + modeTxt;
 }
-
+// 当前勾选的模型是否支持参考图（目前只有 Agnes 支持；「全部」或含非 Agnes 时不支持）
+function refImageSupported() {
+  const sels = selectedModels();
+  return sels.length > 0 && sels.every(m => m === 'agnes21' || m === 'agnes25' || m === 'msFibo');
+}
 
 function toggleKeyUI() {
-  const proxyEl = document.getElementById('corsProxy');
-  // 通过 http(s) 打开时是同源转发（本地 server.py 或部署后的 Functions），不需要也不显示代理框
-  const needProxy = needsLocalProxy() && !location.protocol.startsWith('http');
-  proxyEl.style.display = needProxy ? '' : 'none';
-  if (needProxy) {
-    const p = localStorage.getItem('cors_proxy');
-    if (p) proxyEl.value = p;
-  }
   updateSizeOptions();
   updatePromptCount();
-  // 参考图：仅当所有勾选模型都支持图生图（目前只有 Agnes）时才显示
-  const sels = selectedModels();
-  const refOk = sels.length > 0 && sels.every(m => m === 'agnes21' || m === 'agnes25');
-  const refZone = document.getElementById('refZone');
-  if (refZone) refZone.style.display = refOk ? '' : 'none';
+  // 参考图相册列（拍立得卡片，含空状态「＋」卡片）：模型支持参考图时始终给出卡片添加位
+  if (typeof syncRefColVisibility === 'function') syncRefColVisibility();
 }
 
 // ---- 各模型支持的尺寸（按官方文档逐家核实，来源见各条注释）--------------------------------
 // 数组第一项 = 该模型默认尺寸；值为 null = 模型输出尺寸固定，不参与多选时的尺寸交集。
 const SIZE_FIXED_CF_FLUX = '1024x1024';
 const MODEL_SIZES = {
-  // 智谱 cogview-3-flash（docs.bigmodel.cn「图像生成」size 说明）：
-  // 官方枚举 7 个；自定义要求边长 512–2048、16 的倍数、总像素 ≤2^21（2048x1024 恰好等于上限）
-  cogview:   ['1440x720', '720x1440', '1024x1024', '768x1344', '864x1152', '1344x768', '1152x864'],
   // 商汤日日新 U1.5 Lite：官方 API 规则为「边长 512–4096、均为 32 的倍数、最大 3:1」，官方 SDK 另有一套
   // 预设桶（最宽 16:9、最高 9:21，比新闻页更紧且两处口径冲突）。这里直接采用官方 SDK 的桶值，最稳。
   // 来源：sensetime 官网参数说明 + OpenSenseNova/SenseNova-Skills 的 SDK 桶表
@@ -248,12 +285,15 @@ const MODEL_SIZES = {
   // 魔搭 Z-Image-Turbo（github.com/Tongyi-MAI/Z-Image README「Recommended Parameters」）：
   // 官方推荐 512×512 ~ 2048×2048（按总像素面积计，任意宽高比）
   msZimg:    ['1024x1024', '1280x720', '720x1280', '1344x768', '768x1344', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048'],
-  // Cloudflare Flux1（Workers AI 模型页）：接口只有 prompt/steps，没有尺寸参数 → 固定 1024×1024
-  cfFlux:    null,
-  // Cloudflare SDXL-Lightning（Workers AI 模型页）：width/height 各 256–2048
-  cfSdxl:    ['1024x1024', '1344x768', '768x1344', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048'],
-  // Cloudflare SDXL-Base：输出固定 1024×1024
-  cfSdxlBase: null,
+  // 魔搭新增（均走异步通道，网关会归一化到最接近档位；实测 1024×1024 可行）
+  msQwen21:  ['1024x1024', '1280x720', '720x1280', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048'],
+  msKrea2:   ['1024x1024', '1280x720', '720x1280', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048'],
+  msMoss:    ['1024x1024', '1280x720', '720x1280', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048'],
+  // Fibo-2.0-edit-turbo 是图像编辑模型，输出跟随参考图；固定 1024×1024（无参考图会报错）
+  msFibo:    ['1024x1024'],
+  // FLUX.2 Klein（4B/9B）：width/height 均可 256-1920（默认 1024×768），steps 固定 4
+  cfKlein4b: ['1024x1024', '1440x720', '720x1440', '1344x768', '768x1344', '1152x864', '864x1152'],
+  cfKlein9b: ['1024x1024', '1440x720', '720x1440', '1344x768', '768x1344', '1152x864', '864x1152'],
 };
 
 // ---------- 分段胶囊按钮（替代下拉/数字输入，参考视频生成 UI 风格） ----------
@@ -263,7 +303,7 @@ function bindPills(container, source) {
   function sync() {
     const cur = String(source.get());
     container.innerHTML = source.options().map(function (o) {
-      return '<button type="button" class="pill' + (String(o.value) === cur ? ' active' : '') + '" data-value="' + o.value + '">' + o.label + '</button>';
+      return '<button type="button" class="pill' + (String(o.value) === cur ? ' active' : '') + '" data-value="' + o.value + '"' + (o.title ? ' title="' + o.title + '"' : '') + '>' + o.label + '</button>';
     }).join('');
     container.querySelectorAll('.pill').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -284,17 +324,197 @@ let _sizeUserPicked = false;
 const sizeSelEl = document.getElementById('size');
 if (sizeSelEl) sizeSelEl.addEventListener('change', function () { _sizeUserPicked = true; saveSize(); });
 
-// 尺寸胶囊：点击设置隐藏下拉的值并触发 change（等价于手动选择）
-const sizePillsEl = document.getElementById('sizePills');
-let sizePillsSync = null;
-if (sizeSelEl && sizePillsEl) {
-  sizePillsSync = bindPills(sizePillsEl, {
-    get: function () { return sizeSelEl.value; },
-    set: function (v) { sizeSelEl.value = v; sizeSelEl.dispatchEvent(new Event('change')); },
-    options: function () { return Array.from(sizeSelEl.options).map(function (o) { return { value: o.value, label: o.textContent }; }); },
-    onSync: updateSizeSummary
-  });
+// ---------- 生成设置：即梦式「画面比例 + 分辨率 + 尺寸」 ----------
+// 隐藏的 #size 下拉仍是生成的取值来源；这里由「比例+分辨率」推导具体尺寸，
+// 并吸附到勾选模型支持的最接近档位（保证发给上游的值一定合法）
+const SIZE_RATIOS = [
+  { id: 'auto', label: '智能' },
+  { id: '1:1', label: '1:1' },
+  { id: '3:4', label: '3:4' },
+  { id: '16:9', label: '16:9' },
+  { id: '4:3', label: '4:3' },
+  { id: '9:16', label: '9:16' },
+  { id: '2:3', label: '2:3' },
+  { id: '3:2', label: '3:2' },
+  { id: '21:9', label: '21:9' }
+];
+const SIZE_RES = [
+  { id: '1.5K', label: '1.5K', edge: 1536 },
+  { id: '2K', label: '2K', edge: 2048 },
+  { id: 'custom', label: '自定义', edge: 0 }
+];
+let sizeMode = { ratio: 'auto', res: '1.5K', cw: 1536, ch: 1536 };
+let _sizeModelNote = '';
+
+function clampSizeV(v) {
+  v = Math.round(parseInt(v, 10) || 0);
+  return Math.min(4096, Math.max(256, v || 256));
 }
+function sizeDist(a, b) {
+  const pa = String(a).split('x'), pb = String(b).split('x');
+  const wa = +pa[0] || 1, ha = +pa[1] || 1, wb = +pb[0] || 1, hb = +pb[1] || 1;
+  return Math.abs(Math.log((wa / ha) / (wb / hb))) * 2 + Math.abs(Math.log((wa * ha) / (wb * hb)));
+}
+function currentSizeList() {
+  const sels = selectedModels();
+  const rigid = sels.filter(function (mk) { return MODEL_SIZES[mk]; });
+  const fixedOnly = sels.length > 0 && rigid.length === 0;
+  if (!sels.length) return MODEL_SIZES.sensenova.slice();
+  if (sels.length === 1) return (MODEL_SIZES[sels[0]] || [SIZE_FIXED_CF_FLUX]).slice();
+  if (fixedOnly) return [SIZE_FIXED_CF_FLUX];
+  let list = rigid.reduce(function (acc, mk) {
+    return acc.filter(function (v) { return MODEL_SIZES[mk].indexOf(v) >= 0; });
+  }, MODEL_SIZES[rigid[0]].slice());
+  if (!list.length) list = MODEL_SIZES[rigid[0]].slice();
+  return list;
+}
+function nearestSize(list, target) {
+  let best = list[0], bd = Infinity;
+  for (const v of list) { const d = sizeDist(v, target); if (d < bd) { bd = d; best = v; } }
+  return best;
+}
+function targetSizeFor(mode) {
+  const list = currentSizeList();
+  if (!list.length) return '';
+  if (mode.ratio === 'auto') return list[0];
+  if (mode.res === 'custom') {
+    const w = clampSizeV(mode.cw), h = clampSizeV(mode.ch);
+    const exact = list.find(function (v) { return v === w + 'x' + h; });
+    if (exact) return exact;
+    return nearestSize(list, w + 'x' + h);
+  }
+  const p = String(mode.ratio).split(':');
+  const rw = +p[0] || 1, rh = +p[1] || 1;
+  const edge = (SIZE_RES.find(function (r) { return r.id === mode.res; }) || SIZE_RES[0]).edge;
+  const tw = rw >= rh ? edge : Math.round(edge * rw / rh);
+  const th = rw >= rh ? Math.round(edge * rh / rw) : edge;
+  return nearestSize(list, tw + 'x' + th);
+}
+// 旧版 size_sel 迁移：反查最接近的「比例+分辨率」组合
+function bestPairFor(size) {
+  let best = { ratio: 'auto', res: '1.5K', cw: 1536, ch: 1536 }, bd = Infinity;
+  for (const r of SIZE_RATIOS) {
+    if (r.id === 'auto') continue;
+    for (const res of SIZE_RES) {
+      if (res.id === 'custom') continue;
+      const t = targetSizeFor({ ratio: r.id, res: res.id, cw: 1536, ch: 1536 });
+      if (!t) continue;
+      const d = sizeDist(t, size);
+      if (d < bd) { bd = d; best = { ratio: r.id, res: res.id, cw: 1536, ch: 1536 }; }
+    }
+  }
+  return best;
+}
+function syncWhRow() {
+  const whRow = document.getElementById('whRow');
+  const wIn = document.getElementById('sizeW');
+  const hIn = document.getElementById('sizeH');
+  const sel = document.getElementById('size');
+  if (!whRow || !wIn || !hIn || !sel) return;
+  const custom = sizeMode.res === 'custom';
+  if (custom) {
+    if (document.activeElement !== wIn) wIn.value = sizeMode.cw;   // 聚焦输入中时不打断用户
+    if (document.activeElement !== hIn) hIn.value = sizeMode.ch;
+  } else {
+    const p = String(sel.value || '').split('x');
+    wIn.value = p[0] || '';
+    hIn.value = p[1] || '';
+  }
+  whRow.classList.toggle('disabled', !custom);
+  wIn.disabled = !custom;
+  hIn.disabled = !custom;
+}
+function updateSizeHint() {
+  const hint = document.getElementById('sizeHint');
+  const sel = document.getElementById('size');
+  if (!hint) return;
+  let msg = _sizeModelNote;
+  if (!msg && sizeMode.res === 'custom' && sel && sel.value) {
+    const w = clampSizeV(sizeMode.cw), h = clampSizeV(sizeMode.ch);
+    if (sel.value !== w + 'x' + h) msg = '将采用最接近的支持尺寸：' + sizeLabel(sel.value);
+  }
+  hint.textContent = msg;
+  hint.style.display = msg ? '' : 'none';
+}
+function renderSizeMode() {
+  const ratioRow = document.getElementById('ratioRow');
+  const resRow = document.getElementById('resRow');
+  if (!ratioRow || !resRow) return;
+  ratioRow.innerHTML = SIZE_RATIOS.map(function (r) {
+    const active = sizeMode.ratio === r.id;
+    let ico;
+    if (r.id === 'auto') {
+      ico = '<span class="ratio-ico"><i class="rbox rbox-auto"></i></span>';
+    } else {
+      const p = r.id.split(':');
+      const rw = +p[0], rh = +p[1];
+      const bw = rw >= rh ? 22 : Math.max(6, Math.round(22 * rw / rh));
+      const bh = rw >= rh ? Math.max(6, Math.round(22 * rh / rw)) : 22;
+      ico = '<span class="ratio-ico"><i class="rbox" style="width:' + bw + 'px;height:' + bh + 'px"></i></span>';
+    }
+    return '<button type="button" class="ratio-item' + (active ? ' active' : '') + '" data-ratio="' + r.id + '">' + ico + '<span>' + r.label + '</span></button>';
+  }).join('');
+  ratioRow.querySelectorAll('.ratio-item').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (sizeMode.ratio === b.dataset.ratio) return;
+      sizeMode.ratio = b.dataset.ratio;
+      applySizeMode();
+    });
+  });
+  resRow.innerHTML = SIZE_RES.map(function (r) {
+    return '<button type="button" class="res-item' + (sizeMode.res === r.id ? ' active' : '') + '" data-res="' + r.id + '">' + r.label + '</button>';
+  }).join('');
+  resRow.querySelectorAll('.res-item').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (sizeMode.res === b.dataset.res) return;
+      sizeMode.res = b.dataset.res;
+      applySizeMode();
+    });
+  });
+  syncWhRow();
+}
+function applySizeMode() {
+  const sel = document.getElementById('size');
+  if (!sel) return;
+  const v = targetSizeFor(sizeMode);
+  if (v && Array.from(sel.options).some(function (o) { return o.value === v; })) {
+    if (sel.value !== v) { sel.value = v; sel.dispatchEvent(new Event('change')); }
+  }
+  saveSizeMode();
+  renderSizeMode();
+  updateSizeHint();
+  updateSizeSummary();   // 工具条「生成设置 WxH · N」摘要同步刷新
+}
+function saveSizeMode() { _ssSetJson('size_mode', sizeMode); }
+
+// W/H 输入 + 交换（仅「自定义」分辨率下可编辑）
+(function () {
+  const wIn = document.getElementById('sizeW');
+  const hIn = document.getElementById('sizeH');
+  const swap = document.getElementById('whSwap');
+  if (!wIn || !hIn) return;
+  function onWhInput() {
+    const w = parseInt(wIn.value, 10), h = parseInt(hIn.value, 10);
+    if (!isNaN(w)) sizeMode.cw = w;
+    if (!isNaN(h)) sizeMode.ch = h;
+    if (sizeMode.res === 'custom') applySizeMode();
+  }
+  function onWhChange() {
+    let w = parseInt(wIn.value, 10), h = parseInt(hIn.value, 10);
+    if (!isNaN(w)) { w = Math.min(4096, Math.max(256, w)); sizeMode.cw = w; wIn.value = w; }
+    if (!isNaN(h)) { h = Math.min(4096, Math.max(256, h)); sizeMode.ch = h; hIn.value = h; }
+    if (sizeMode.res === 'custom') applySizeMode();
+  }
+  wIn.addEventListener('input', onWhInput);
+  hIn.addEventListener('input', onWhInput);
+  wIn.addEventListener('change', onWhChange);
+  hIn.addEventListener('change', onWhChange);
+  if (swap) swap.addEventListener('click', function () {
+    const t = sizeMode.cw; sizeMode.cw = sizeMode.ch; sizeMode.ch = t;
+    wIn.value = sizeMode.cw; hIn.value = sizeMode.ch;
+    if (sizeMode.res === 'custom') applySizeMode();
+  });
+})();
 
 // 数量胶囊（1–8）：点击设置隐藏数字输入的值并触发 input（等价于手动输入）
 const countInputEl = document.getElementById('count');
@@ -307,65 +527,111 @@ if (countInputEl && countPillsEl) {
     get: function () { return countInputEl.value; },
     set: function (v) { countInputEl.value = v; countInputEl.dispatchEvent(new Event('input')); },
     options: function () { return [1, 2, 3, 4, 5, 6, 7, 8].map(function (n) { return { value: String(n), label: String(n) }; }); },
-    onSync: updateSizeSummary
+    onSync: function () { updateSizeSummary(); updateCountSummary(); }
   });
 }
 
-// 生成设置摘要按钮 + 弹窗
+// 生成设置摘要按钮 + 弹窗（数量已拆到独立按钮，这里只显示尺寸）
 function updateSizeSummary() {
   const el = document.getElementById('sizeSummary');
   if (!el) return;
   const s = document.getElementById('size').value;
-  const c = document.getElementById('count').value;
-  el.textContent = (s || '—') + ' · ' + c;
+  el.textContent = s || '—';
 }
-function openSizeSettings() { const el = document.getElementById('sizeSettings'); if (el) el.classList.add('show'); }
-function closeSizeSettings() { const el = document.getElementById('sizeSettings'); if (el) el.classList.remove('show'); }
+function openSizeSettings() { renderSizeMode(); openDrop(document.getElementById('sizeSettings'), document.getElementById('btnSizeSettings')); }
+function closeSizeSettings() { closeDrop(document.getElementById('sizeSettings')); }
+
+// 数量独立按钮 + 弹层（参考即梦：工具栏「N张」按钮，点开选 1–8）
+function updateCountSummary() {
+  const el = document.getElementById('countSummary');
+  if (!el) return;
+  const c = document.getElementById('count').value;
+  el.textContent = c + '张';
+}
+function openCountPicker() { openDrop(document.getElementById('countPicker'), document.getElementById('btnCountPick')); }
+
+// 创作类型（文生图 t2i / 图生图 i2i）：图生图 = 批量图生图能力，输入框左侧出现参考图列
+let _genMode = (function () { try { return localStorage.getItem('genMode') || 't2i'; } catch (e) { return 't2i'; } })();
+function openModePicker() { openDrop(document.getElementById('modePicker'), document.getElementById('btnModePick')); }
+function closeModePicker() { closeDrop(document.getElementById('modePicker')); }
+// 创作类型触发按钮图标：随选中模式切换为对应图标（与弹层内图标一致，尺寸匹配文字高度）
+const MODE_ICON_SVGS = {
+  t2i: '<svg id="modeIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="width:1.32em;height:1.32em"><path d="M15 21 H7 A4 4 0 0 1 3 17 V7 A4 4 0 0 1 7 3 H17 A4 4 0 0 1 21 7 V12 L18.5 12 V7 A1.5 1.5 0 0 0 17 5.5 H7 A1.5 1.5 0 0 0 5.5 7 V17 A1.5 1.5 0 0 0 7 18.5 H15 Z"/><path d="M9 9 H14 A1 1 0 0 1 14 11 H9 A1 1 0 0 1 9 9 Z"/><path d="M9 13 H11 A1 1 0 0 1 11 15 H9 A1 1 0 0 1 9 13 Z"/><path d="M18.96 14.577a.727.727 0 0 1 1.34 0 4.577 4.577 0 0 0 2.395 2.413.737.737 0 0 1 0 1.352 4.577 4.577 0 0 0-2.395 2.413.727.727 0 0 1-1.34 0 4.578 4.578 0 0 0-2.395-2.413.738.738 0 0 1 0-1.352 4.577 4.577 0 0 0 2.394-2.413Z"/></svg>',
+  i2i: '<svg id="modeIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="width:1.28em;height:1.28em"><path d="M16.393 2.607a5 5 0 0 1 5 5v4.265A6 6 0 0 0 19.6 11.6c-.07 0-.139.002-.207.004V7.607a3 3 0 0 0-3-3H7.607a3 3 0 0 0-3 3v7.728l3.559-3.69a3.161 3.161 0 0 1 4.357-.184l2.536 2.219a5.992 5.992 0 0 0-1.05 1.74l-2.804-2.454a1.161 1.161 0 0 0-1.6.067l-4.628 4.8a2.998 2.998 0 0 0 2.63 1.56h6.265c.23.738.601 1.414 1.08 2H7.606l-.256-.007a5 5 0 0 1-4.634-3.956l-.068-.064.044-.047a5.01 5.01 0 0 1-.079-.67l-.007-.257V7.607a5 5 0 0 1 5-5h8.786Zm-.704 4.23a1.556 1.556 0 1 1 0 3.112 1.556 1.556 0 0 1 0-3.112Z"/><path d="M18.96 14.577a.727.727 0 0 1 1.34 0 4.577 4.577 0 0 0 2.395 2.413.737.737 0 0 1 0 1.352 4.577 4.577 0 0 0-2.395 2.413.727.727 0 0 1-1.34 0 4.578 4.578 0 0 0-2.395-2.413.738.738 0 0 1 0-1.352 4.577 4.577 0 0 0 2.394-2.413Z"/></svg>'
+};
+function setModeIcon() {
+  const old = document.getElementById('modeIcon');
+  if (!old) return;
+  const tmp = document.createElement('div');
+  tmp.innerHTML = MODE_ICON_SVGS[_genMode] || MODE_ICON_SVGS.t2i;
+  old.replaceWith(tmp.firstElementChild);
+}
+function setMode(m) {
+  _genMode = (m === 'i2i') ? 'i2i' : 't2i';
+  try { localStorage.setItem('genMode', _genMode); } catch (e) {}
+  document.getElementById('modeSummary').textContent = (_genMode === 'i2i') ? '图生图' : '文生图';
+  setModeIcon();
+  document.querySelectorAll('#modePicker .mode-item').forEach(function (b) {
+    b.classList.toggle('active', b.dataset.mode === _genMode);
+  });
+  applyGenMode();
+  closeModePicker();
+}
+function applyGenMode() {
+  const i2i = _genMode === 'i2i';
+  // 相册列：图生图始终显示；文生图与图生图一致，模型支持参考图时就有卡片添加位（文生图最多一张）
+  if (typeof syncRefColVisibility === 'function') syncRefColVisibility();
+  else {
+    const refCol = document.getElementById('refCol');
+    if (refCol) refCol.style.display = (i2i || refImageSupported()) ? '' : 'none';
+  }
+  if (typeof capRefImagesForMode === 'function') capRefImagesForMode();   // 文生图：裁到最多一张
+  // 切换模式时重置参考图视图：收起「查看全部」网格，恢复 composerMain
+  const main = document.getElementById('composerMain');
+  if (main) main.hidden = false;
+  const view = document.getElementById('refViewExpanded');
+  if (view) view.hidden = true;
+  const prompt = document.getElementById('prompt');
+  if (prompt) prompt.placeholder = ' ';   // 提示语由打字机占位层展示，原生 placeholder 留空格（供 :placeholder-shown 判断）
+  // 反推按钮：仅图生图显示
+  const descBtn = document.getElementById('btnDescModel');
+  if (descBtn) descBtn.style.display = i2i ? '' : 'none';
+  updateBtn();   // 模式切换后刷新生成键可用状态（i2i 按参考图、t2i 按提示词）
+}
+// 初始化：恢复模式按钮文案 + 应用模式
+(function initGenMode() {
+  const el = document.getElementById('modeSummary');
+  if (el) el.textContent = (_genMode === 'i2i') ? '图生图' : '文生图';
+  setModeIcon();
+  document.querySelectorAll('#modePicker .mode-item').forEach(function (b) {
+    b.classList.toggle('active', b.dataset.mode === _genMode);
+  });
+  applyGenMode();
+})();
 
 function updateSizeOptions() {
   const sel = document.getElementById('size');
-  const hint = document.getElementById('sizeHint');
   if (!sel) return;
   const sels = selectedModels();
   const rigid = sels.filter(function (mk) { return MODEL_SIZES[mk]; });   // 会把尺寸发给上游的模型
   const fixedOnly = sels.length > 0 && rigid.length === 0;               // 全是固定输出尺寸的模型
-  let list, note = '';
-  if (!sels.length) {
-    list = MODEL_SIZES.cogview.slice();                                  // 未勾选：给通用清单
-  } else if (sels.length === 1) {
-    list = (MODEL_SIZES[sels[0]] || [SIZE_FIXED_CF_FLUX]).slice();
-    if (!MODEL_SIZES[sels[0]]) note = '该模型输出尺寸固定，不随此处选择变化。';
-  } else if (fixedOnly) {
-    list = [SIZE_FIXED_CF_FLUX];
-    note = '所选模型输出尺寸都固定，此处仅供占位。';
-  } else {
-    // 多选 = 所有「会用到尺寸」的模型都支持的尺寸（交集）
-    list = rigid.reduce(function (acc, mk) {
-      return acc.filter(function (v) { return MODEL_SIZES[mk].indexOf(v) >= 0; });
-    }, MODEL_SIZES[rigid[0]].slice());
-    if (!list.length) {                                                   // 无共同尺寸：退回最宽松那个（不提示）
-      list = MODEL_SIZES[rigid[0]].slice();
-    }
-  }
-  const prev = sel.value;
+  _sizeModelNote = '';
+  if (sels.length === 1 && !MODEL_SIZES[sels[0]]) _sizeModelNote = '该模型输出尺寸固定，不随此处选择变化。';
+  else if (fixedOnly) _sizeModelNote = '所选模型输出尺寸都固定，此处仅供占位。';
+  const list = currentSizeList();
   sel.innerHTML = list.map(function (v) { return '<option value="' + v + '">' + sizeLabel(v) + '</option>'; }).join('');
-  // 多选默认 1024x1024：用户从未手动改过尺寸时，多选优先落到 1024x1024（若各模型都支持）
-  if (!_sizeUserPicked && sels.length > 1 && list.indexOf('1024x1024') >= 0) {
-    sel.value = '1024x1024';
-  } else if (list.indexOf(prev) >= 0) {
-    sel.value = prev;                       // 之前选的值仍可用：保留不打扰
-  } else {
-    sel.value = list[0] || '';
-  }
-  if (hint) { hint.textContent = note; hint.style.display = note ? '' : 'none'; }
-  if (sizePillsSync) sizePillsSync();
+  // 具体尺寸始终由「比例+分辨率」推导；模型变化时自动吸附到新模型支持的最接近档位
+  const v = targetSizeFor(sizeMode);
+  sel.value = (list.indexOf(v) >= 0) ? v : (list[0] || '');
+  updateSizeHint();
+  renderSizeMode();
+  updateSizeSummary();
 }
 
 function getKey() {
   if (isAll()) {
     // 全部模式：至少有一个 Key 即可（缺 Key 的模型自动跳过）
     const have = [];
-    if (keyZhipu.value.trim()) have.push('智谱');
     if (keySense.value.trim()) have.push('商汤');
     if (keyAgnes.value.trim()) have.push('Agnes');
     if (keyCF.value.trim()) have.push('Cloudflare');
@@ -387,19 +653,168 @@ function getKey() {
   return true;
 }
 
-function showErr(msg) { document.getElementById('err').innerText = msg; }
+// ---------- 全局提示 Toast（自动消失、悬停暂停、带进度条、可手动关闭） ----------
+const _toastIcons = { success: '✓', error: '!', warning: '⚠', info: 'i' };
+
+function showToast(opts) {
+  const o = opts || {};
+  const type = o.type || 'info';
+  const title = o.title || '';
+  const message = o.message || '';
+  const duration = (typeof o.duration === 'number') ? o.duration : 5000;
+  const dismissible = o.dismissible !== false;
+  const region = document.getElementById('toastRegion');
+  if (!region) return;
+
+  const toast = document.createElement('div');
+  toast.className = 'toast toast-' + type;
+
+  const icon = document.createElement('span');
+  icon.className = 'toast-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  icon.textContent = _toastIcons[type] || 'i';
+
+  const body = document.createElement('div');
+  body.className = 'toast-body';
+  const titleEl = document.createElement('strong');
+  titleEl.className = 'toast-title';
+  titleEl.textContent = title;
+  body.appendChild(titleEl);
+  if (message) {
+    const msgEl = document.createElement('p');
+    msgEl.className = 'toast-message';
+    msgEl.textContent = message;
+    body.appendChild(msgEl);
+  }
+
+  toast.appendChild(icon);
+  toast.appendChild(body);
+
+  let closeBtn = null;
+  if (dismissible) {
+    closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'toast-close';
+    closeBtn.setAttribute('aria-label', '关闭提示');
+    closeBtn.textContent = '×';
+    toast.appendChild(closeBtn);
+  }
+
+  const bar = document.createElement('div');
+  bar.className = 'toast-progress';
+  bar.setAttribute('aria-hidden', 'true');
+  toast.appendChild(bar);
+
+  region.appendChild(toast);
+
+  let remaining = duration;
+  let endTime = 0;
+  let rafId = null;
+  let paused = false;
+  let closed = false;
+
+  function tick(now) {
+    const left = endTime - now;
+    if (left <= 0) { bar.style.transform = 'scaleX(0)'; dismiss(); return; }
+    bar.style.transform = 'scaleX(' + (left / duration) + ')';
+    rafId = requestAnimationFrame(tick);
+  }
+  function start() {
+    endTime = performance.now() + remaining;
+    rafId = requestAnimationFrame(tick);
+  }
+  function pause() {
+    if (closed || paused) return;
+    paused = true;
+    cancelAnimationFrame(rafId);
+    remaining = Math.max(0, endTime - performance.now());
+    toast.classList.add('is-paused');
+  }
+  function resume() {
+    if (closed || !paused) return;
+    paused = false;
+    toast.classList.remove('is-paused');
+    start();
+  }
+  function dismiss() {
+    if (closed) return;
+    closed = true;
+    cancelAnimationFrame(rafId);
+    toast.classList.add('is-leaving');
+    toast.addEventListener('animationend', function () { toast.remove(); }, { once: true });
+    setTimeout(function () { toast.remove(); }, 300);
+  }
+
+  if (closeBtn) closeBtn.addEventListener('click', dismiss);
+
+  toast.addEventListener('pointerenter', pause);
+  toast.addEventListener('pointerleave', resume);
+  toast.addEventListener('focusin', pause);
+  toast.addEventListener('focusout', function (e) { if (!toast.contains(e.relatedTarget)) resume(); });
+
+  if (duration > 0) {
+    start();
+  } else {
+    bar.remove();   // 不自动消失就不需要进度条
+  }
+}
+
+function showErr(msg) {
+  const warn = /^⚠/.test(msg);
+  showToast({
+    type: warn ? 'warning' : 'error',
+    title: String(msg).replace(/^⚠️?\s*/, ''),
+    duration: 6000
+  });
+}
+
+// ---------- 图片生成中：8 种加载动效，页面加载时随机选一种，整页统一 ----------
+const GEN_LOADERS = [
+  '<div class="gl-wave"></div>',
+  '<div class="gl-fdots"><span></span><span></span><span></span><span></span><span></span></div>',
+  '<div class="gl-arcs"><span></span><span></span></div>',
+  '<div class="gl-scatter"><span></span><span></span><span></span><span></span></div>',
+  '<div class="gl-slide"><span></span><span></span><span></span></div>',
+  '<div class="gl-gravity"><div class="ball"></div><div class="shadow"></div></div>',
+  '<div class="gl-orbit"><span>L</span><span>O</span><span>A</span><span>D</span><span>.</span></div>',
+  '<div class="gl-hdots"><span></span><span></span><span></span></div>'
+];
+window._loaderStyle = Math.floor(Math.random() * GEN_LOADERS.length);
+function genLoaderHTML() { return GEN_LOADERS[window._loaderStyle]; }
+// 每次生成开始时重新随机一种，本次生成的所有格子统一用它
+function rerollLoader() { window._loaderStyle = Math.floor(Math.random() * GEN_LOADERS.length); }
 
 function saveModels() { _ssSetJson('sel_models', selectedModels()); }
 function restoreModels() {
   const arr = _ssGetJson('sel_models'); if (!Array.isArray(arr) || !arr.length) return;
   document.querySelectorAll('input.model-check').forEach(b => { b.checked = arr.indexOf(b.value) >= 0; });
   if (singleMode) applySingleKeepOne();   // 单选模式：收敛到第一个已勾选
+  if (typeof pruneRefForSelection === 'function') pruneRefForSelection();   // 恢复勾选后若为多选，静默清除参考图
 }
-function saveSize() { _ssSet('size_sel', document.getElementById('size').value); }
+function saveSize() {
+  const sel = document.getElementById('size');
+  if (sel) _ssSet('size_sel', sel.value);
+  saveSizeMode();
+}
 function restoreSize() {
-  const v = _ssGet('size_sel'); const sel = document.getElementById('size');
-  if (v && sel && Array.from(sel.options).some(o => o.value === v)) { sel.value = v; _sizeUserPicked = true; }
-  if (sizePillsSync) sizePillsSync();
+  const sel = document.getElementById('size');
+  if (!sel) return;
+  // 优先恢复「比例+分辨率」模式；没有则用旧 size_sel 反查最接近的组合
+  let mode = _ssGetJson('size_mode');
+  const validMode = mode && SIZE_RATIOS.some(r => r.id === mode.ratio) && SIZE_RES.some(r => r.id === mode.res);
+  if (!validMode) {
+    const v = _ssGet('size_sel');
+    if (v && Array.from(sel.options).some(o => o.value === v)) mode = bestPairFor(v);
+  }
+  if (validMode || mode) {
+    sizeMode = mode;
+    const t = targetSizeFor(sizeMode);
+    if (Array.from(sel.options).some(o => o.value === t)) sel.value = t;
+    _sizeUserPicked = true;
+  }
+  saveSizeMode();
+  renderSizeMode();
+  updateSizeHint();
 }
 function saveCount() { _ssSet('count_sel', document.getElementById('count').value); }
 function restoreCount() {
@@ -407,17 +822,28 @@ function restoreCount() {
   if (v && el) { const n = parseInt(v, 10); if (n >= 1 && n <= 8) el.value = String(n); updateBtn(); }   // 胶囊只提供 1–8
   if (countPillsSync) countPillsSync();
 }
-function saveDescModel() { _ssSet('desc_model', document.getElementById('descModel').value); _ssSet('desc_model_name', document.getElementById('descModelName').value); }
-function restoreDescModel() {
-  const m = _ssGet('desc_model'); if (m) document.getElementById('descModel').value = m;
-  const n = _ssGet('desc_model_name'); if (n != null) document.getElementById('descModelName').value = n;
-}
 
 function updateBtn() {
   const btn = document.getElementById('btnGen');
-  if (btn.disabled) return;
-  const n = document.getElementById('count').value;
-  btn.innerHTML = '生成图片（' + n + '张）';
+  if (_genAbort) return;   // 生成中主键处于停止态，别把方块图标盖回箭头
+  if (window._i2iRunning) return;   // 图生图批量生成中主键处于停止态
+  const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>';
+  // 图生图：只要有参考图即可生成（提示词由反推自动生成，非必需）
+  if (_genMode === 'i2i') {
+    const hasRef = (function () { try { return refImages.length > 0; } catch (e) { return false; } })();
+    btn.disabled = !hasRef;
+    if (!hasRef) { btn.title = '请先添加参考图'; return; }
+    btn.title = '生成（Enter 发送）';
+    btn.innerHTML = ARROW;
+    return;
+  }
+  // 文生图：提示词为空：淡色不可点；有内容：粉色可点（即梦式圆形发送键：上箭头图标）
+  const ta = document.getElementById('prompt');
+  const hasText = !!(ta && ta.value.trim());
+  btn.disabled = !hasText;
+  if (!hasText) { btn.title = '请先输入提示词'; return; }
+  btn.title = '生成（Enter 发送）';
+  btn.innerHTML = ARROW;
 }
 updateBtn();
 document.querySelectorAll('input.model-check').forEach(b => b.addEventListener('change', () => {
@@ -433,39 +859,29 @@ document.querySelectorAll('input.model-check').forEach(b => b.addEventListener('
   toggleKeyUI();
   updatePickSummary();
   saveModels();
+  if (typeof pruneRefForSelection === 'function') pruneRefForSelection();   // 勾选变化后若为多选/非 Agnes，静默清除参考图
 })); // change 不冒泡，直接绑到每个复选框
 
-// 单选 / 多选开关：勾选 = 多选（默认），取消勾选 = 单选（互斥）
-const modeSwitchEl = document.getElementById('modeSwitch');
-try { singleMode = localStorage.getItem('single_mode') === '1'; } catch (e) { singleMode = false; }
-modeSwitchEl.checked = !singleMode;   // 与 CSS（checked 高亮「多选」）保持一致
+// 文生图模型选择为始终多选（单选切换 UI 已移除）；视频弹层另有独立单选逻辑
+singleMode = false;   // 文生图：始终多选（不再从 localStorage 恢复单选）
 // 单选模式：只保留第一个已勾选的模型（图/视频模型弹层共用；切换与恢复记忆时共用）
 function applySingleKeepOne(selector) {
   const boxes = Array.from(document.querySelectorAll(selector || 'input.model-check'));
   const keep = boxes.filter(x => x.checked)[0] || boxes[0];
   boxes.forEach(x => { x.checked = (x === keep); });
 }
-modeSwitchEl.addEventListener('change', () => {
-  singleMode = !modeSwitchEl.checked;
-  try { localStorage.setItem('single_mode', singleMode ? '1' : '0'); } catch (e) {}
-  if (singleMode) applySingleKeepOne();  // 切到单选：立刻收敛为一个
-  toggleKeyUI();
-  updatePickSummary();
-  saveModels();
-});
-
-// 刷新后恢复「单选」记忆时同样收敛，避免「写着单选却勾了 13 个」
-if (singleMode) applySingleKeepOne();
 
 const MODEL_LIST = [
-  { key: 'cogview', label: '智谱', keyEl: 'keyZhipu' },
   { key: 'sensenova', label: '商汤', keyEl: 'keySense' },
   { key: 'agnes21', label: 'Agnes 2.1', keyEl: 'keyAgnes' },
   { key: 'agnes25', label: 'Agnes 2.5', keyEl: 'keyAgnes' },
-  { key: 'cfFlux', label: 'CF Flux1', keyEl: 'keyCF' },
-  { key: 'cfSdxl', label: 'CF SDXL', keyEl: 'keyCF' },
+  { key: 'cfKlein4b', label: 'CF Klein 4B', keyEl: 'keyCF' },
+  { key: 'cfKlein9b', label: 'CF Klein 9B', keyEl: 'keyCF' },
   { key: 'msZimg', label: '魔搭 Z-Image', keyEl: 'keyMS' },
-  { key: 'cfSdxlBase', label: 'CF SDXL-Base', keyEl: 'keyCF' },
+  { key: 'msQwen21', label: 'Qwen-Image 2.1', keyEl: 'keyMS' },
+  { key: 'msKrea2', label: 'Krea 2 Turbo', keyEl: 'keyMS' },
+  { key: 'msMoss', label: 'MOSS-Image-SFT', keyEl: 'keyMS' },
+  { key: 'msFibo', label: 'Fibo-2.0-edit', keyEl: 'keyMS' },
 ];
 
 function modelLabel(key) {
@@ -473,23 +889,69 @@ function modelLabel(key) {
   return m ? m.label : key;
 }
 
-// 下载文件名用两位缩写（小写）：zp 智谱 / st 商汤 / a1·a2 Agnes / fl  Flux1 / cl CF SDXL-Lightning / cb CF SDXL-Base / ms 魔搭
+// 下载文件名用两位缩写（小写）：st 商汤 / a1·a2 Agnes / ms 魔搭
 const MODEL_ABBR = {
-  cogview: 'zp',
   sensenova: 'st',
   agnes21: 'a1',
   agnes25: 'a2',
-  cfFlux: 'fl',
-  cfSdxl: 'cl',
-  cfSdxlBase: 'cb',
+  cfKlein4b: 'k4',
+  cfKlein9b: 'k9',
   msZimg: 'ms',
+  msQwen21: 'q2',
+  msKrea2: 'kr',
+  msMoss: 'mo',
+  msFibo: 'fb',
 };
 function modelAbbr(key) {
   return MODEL_ABBR[key] || 'img';
 }
 
 function keyForModel(key) {
-  // 同时查图片模型列表与视频模型列表（视频模型 agnesVideo 等不在图片列表里，否则会回退到 keyZhipu 导致用错 Key）
+  // 同时查图片模型列表与视频模型列表（视频模型 agnesVideo 等不在图片列表里，否则会回退导致用错 Key）
   const m = MODEL_LIST.find(x => x.key === key) || (typeof VIDEO_MODEL_LIST !== 'undefined' && VIDEO_MODEL_LIST.find(x => x.key === key));
-  return document.getElementById(m ? m.keyEl : 'keyZhipu').value.trim();
+  return m ? document.getElementById(m.keyEl).value.trim() : '';
 }
+
+// ---------- 提示词卡片展开：文字元素盒子零变化，卡片外观由独立背景层绘制 ----------
+// pointerover/out 冒泡，事件委托；.expanded 驱动卡片（CSS），并承担「本次悬停会话」标记。
+// 文字上浮根因：展开态若给文字元素加内边距/边框再用负偏移抵消，各浏览器行高取整会差 1~2px → 整行上移。
+// 现在文字元素 top:0/left:0、无内边距无边框 → 位置逐像素不变；
+// JS 只做两件事：① 实测滚动条宽度写入 --sb（保证换行点也不变）② 写入卡片层高度 --card-h。
+document.addEventListener('pointerover', (e) => {
+  const wrap = e.target && e.target.closest ? e.target.closest('.chat-prompt-wrap') : null;
+  if (!wrap || wrap.classList.contains('expanded')) return;
+  if (wrap.closest('.chat-msg.reving')) return;   // 反推中骨架屏不展开
+  const p = wrap.querySelector('.chat-prompt');
+  if (!p) { wrap.classList.add('expanded'); return; }
+  wrap.style.height = p.getBoundingClientRect().height + 'px';   // 锁定占位高度：文字转绝对后网格不位移
+  const baseW = p.clientWidth;   // 默认态文字排版宽度（无内边距，clientWidth 即文本宽度）
+  wrap.classList.add('expanded');
+  // ① 滚动条宽度补偿：实测滚动条宽写入 --sb；右边界外扩 sb+12 让滚动条贴边、文字排版宽度仍 = baseW（换行点不变）
+  for (let i = 0; i < 4; i++) {
+    const sb = Math.max(0, p.offsetWidth - p.clientWidth);
+    wrap.style.setProperty('--sb', sb + 'px');
+    const pright = parseFloat(getComputedStyle(p).paddingRight) || 0;
+    if (Math.abs(p.clientWidth - pright - baseW) < 0.5) break;   // 文字实际排版宽度 == 默认态
+  }
+  // ② 卡片背景层高度 = 展开后文字高度 + 上下留白（上 7 + 下 10）
+  wrap.style.setProperty('--card-h', (p.getBoundingClientRect().height + 17) + 'px');
+  p.scrollTop = 0;   // 每次展开滚动条归零
+});
+document.addEventListener('pointerout', (e) => {
+  const wrap = e.target && e.target.closest ? e.target.closest('.chat-prompt-wrap') : null;
+  if (!wrap) return;
+  if (e.relatedTarget && wrap.contains(e.relatedTarget)) return;   // 仍在卡片/正文内（如移到卡片上滚动）
+  wrap.classList.remove('expanded');
+  wrap.style.height = '';
+  wrap.style.removeProperty('--sb');
+  wrap.style.removeProperty('--card-h');
+});
+// 窗口尺寸变化会让卡片层高度（--card-h）测量过期，直接收起所有已展开卡片，下次悬停重新测量
+window.addEventListener('resize', () => {
+  document.querySelectorAll('.chat-prompt-wrap.expanded').forEach((w) => {
+    w.classList.remove('expanded');
+    w.style.height = '';
+    w.style.removeProperty('--sb');
+    w.style.removeProperty('--card-h');
+  });
+});

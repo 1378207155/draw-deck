@@ -36,7 +36,6 @@ const VIDEO_SECONDS = {
 };
 
 function vModelName(key) { const m = VIDEO_MODEL_LIST.find(x => x.key === key); return m ? m.model : key; }
-function vModelLabel(key) { const m = VIDEO_MODEL_LIST.find(x => x.key === key); return m ? m.label : key; }
 
 function selectedVideoModels() {
   return Array.from(document.querySelectorAll('input.v-model-check:checked')).map(b => b.value);
@@ -400,13 +399,13 @@ function closeCharPicker() {
   document.getElementById('charPicker').classList.remove('show');
 }
 
-const CHAR_SHEET_SIZES = { msZimg: '1024x1024', agnes25: '1024x1024', agnes21: '1024x1024', cogview: '1024x1024', sensenova: '1344x1344', cfFlux: '1024x1024' };
+const CHAR_SHEET_SIZES = { msZimg: '1024x1024', agnes25: '1024x1024', agnes21: '1024x1024', sensenova: '1344x1344', cfKlein4b: '1024x1024', cfKlein9b: '1024x1024', msQwen21: '1024x1024', msKrea2: '1024x1024', msMoss: '1024x1024' };
 async function genCharSheet() {
   const desc = document.getElementById('charDesc').value.trim();
-  if (!desc) { document.getElementById('charErr').textContent = '请先填写角色描述'; return; }
+  if (!desc) { showErr('请先填写角色描述'); return; }
   const modelKey = document.getElementById('charModel').value;
   const k = keyForModel(modelKey);
-  if (!k) { document.getElementById('charErr').textContent = '该图像模型还没填 API Key，请先在「API Key」页签填写'; return; }
+  if (!k) { showErr('该图像模型还没填 API Key，请先在「API Key」页签填写'); return; }
   const btn = document.getElementById('btnCharGen');
   const errEl = document.getElementById('charErr');
   const stEl = document.getElementById('charStatus');
@@ -425,7 +424,7 @@ async function genCharSheet() {
     stEl.textContent = '✅ 已设为参考图';
     setTimeout(closeCharPicker, 700);
   } catch (e) {
-    errEl.textContent = '生成失败：' + (e && e.message ? e.message : e);
+    showErr('生成失败：' + (e && e.message ? e.message : e));
     stEl.textContent = '';
   } finally {
     btn.disabled = false;
@@ -434,7 +433,7 @@ async function genCharSheet() {
 }
 
 function vMsg(html) { vState.innerHTML = html || ''; vState.style.display = html ? 'block' : 'none'; }
-function vFail(msg) { vErr.textContent = msg; }
+function vFail(msg) { showErr(msg); }
 
 let _videoAbort = null;
 let _videoStopped = false;
@@ -446,13 +445,9 @@ function sleepV(ms, signal) {
 function vEnv(modelKey) {
   const model = vModelName(modelKey);
   let base, submitPath, pollPath;
-  if (location.protocol.startsWith('http')) {
-    const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(location.hostname);
-    if (isLocal) { base = ''; submitPath = '/agnes/v1/videos'; pollPath = '/agnesapi?'; }
-    else { base = API_AGNES; submitPath = '/v1/videos'; pollPath = '/agnesapi?'; }
-  } else {
-    base = API_AGNES; submitPath = '/v1/videos'; pollPath = '/agnesapi?';
-  }
+  const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(location.hostname);
+  if (isLocal) { base = ''; submitPath = '/agnes/v1/videos'; pollPath = '/agnesapi?'; }
+  else { base = API_AGNES; submitPath = '/v1/videos'; pollPath = '/agnesapi?'; }
   return { model: model, base: base, submitPath: submitPath, pollPath: pollPath };
 }
 
@@ -569,7 +564,7 @@ function renderSceneFail(e) {
   return '<div class="scene-status err2">' + msg + '</div>';
 }
 function renderSceneVideo(url) {
-  const full = /^https?:\/\//.test(url) ? url : (API + url.replace(/^\//, ''));
+  const full = /^https?:\/\//.test(url) ? url : (location.origin + url.replace(/^\//, ''));
   return '<video src="' + full + '" controls autoplay loop muted></video>' +
     '<div class="scene-actions">' +
       '<button class="btn-dl" onclick="downloadVideo(\'' + full.replace(/'/g, "\\'") + '\')">' + DL_ICON + '下载</button>' +
@@ -736,14 +731,14 @@ function stopVideo() {
 
 // 视频下载：跨域视频经 /img 代理取 blob 再保存；代理失败退回新标签打开
 async function downloadVideo(url) {
-  const target = /^https?:\/\//.test(url) ? url : (API + url.replace(/^\//, ''));
+  const target = /^https?:\/\//.test(url) ? url : (location.origin + url.replace(/^\//, ''));
   try {
     const r = await fetch(videoProxyUrl(target));
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const blob = await r.blob();
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'drawdeck-video-' + Date.now() + '.mp4';
+    a.download = 'ai-video-' + Date.now() + '.mp4';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 3000);
   } catch (e) {
@@ -756,7 +751,6 @@ async function downloadVideo(url) {
 // 视频代理 URL：视频文件较大，走透传代理 /vimg（图片代理 /img 会把 video/mp4 处理坏）
 function videoProxyUrl(url) {
   if (!/^https?:\/\//i.test(url)) return url;
-  if (!location.protocol.startsWith('http')) return url;
   return location.origin + '/vimg?url=' + encodeURIComponent(url);
 }
 

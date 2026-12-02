@@ -3,28 +3,44 @@ let _lbIdx = 0;
 
 let _lbGroup = ''; // '' = 全部组；否则为模型 key，只看该组
 let _lbPlain = false;   // true = 反推预览 / 参考图：不显示底部模型栏与下载按钮
+let _lbBatch = false;   // true = 批量结果大图：导航/模型名/下载命名走 _batchImgs 注册表
+let _batchImgs = [];    // 批量结果注册表：[{url, key, label}]（batch.js 每生成一张 push 一条）
+function registerBatchImage(url, key, label, itemId, order) {
+  _batchImgs.push({ url: url, key: key, label: label, itemId: itemId, order: order });
+}
+function clearBatchImages() { _batchImgs.length = 0; }
 
 function collectLightboxUrls() {
-  // 只收集成功渲染的图片（失败 slot 是 .slot-loading.err，里面没有 img，天然跳过）
-  // 组筛选：'' 收所有模型组；指定 key 只收该组
-  _lbUrls = [];
-  document.querySelectorAll('#result .model-sec').forEach(sec => {
-    if (_lbGroup && sec.dataset.model !== _lbGroup) return;
-    sec.querySelectorAll('.gen-slot img').forEach(img => _lbUrls.push(img.dataset.full));
-  });
-  if (!_lbUrls.length) {
-    document.querySelectorAll('#result .gen-slot img').forEach(img => _lbUrls.push(img.dataset.full));
+  if (_lbBatch) {
+    _lbUrls = _batchImgs
+      .filter(x => !_lbGroup || x.key === _lbGroup)
+      .slice()
+      .sort((a, b) => (a.itemId - b.itemId) || ((a.order || 0) - (b.order || 0)))
+      .map(x => x.url);
+    return;
   }
+  // 平铺网格：从 .gen-slot 的 data-model 筛选（失败 slot 没有 img，天然跳过）
+  _lbUrls = [];
+  document.querySelectorAll('#result .gen-slot').forEach(slot => {
+    if (_lbGroup && slot.dataset.model !== _lbGroup) return;
+    slot.querySelectorAll('img').forEach(img => {
+      if (img.dataset.full) _lbUrls.push(img.dataset.full);
+    });
+  });
 }
 
 function groupNameOf(url) {
+  if (_lbBatch) {
+    const hit = _batchImgs.find(x => x.url === url);
+    return hit ? hit.label : '';
+  }
+  // 平铺网格：从 .gen-slot 的 data-model 反查模型名
   let name = '';
-  document.querySelectorAll('#result .model-sec').forEach(sec => {
+  document.querySelectorAll('#result .gen-slot').forEach(slot => {
     if (name) return;
-    sec.querySelectorAll('.gen-slot img').forEach(img => {
+    slot.querySelectorAll('img').forEach(img => {
       if (img.dataset.full === url) {
-        const lab = sec.querySelector('.model-label');
-        name = lab ? lab.textContent : sec.dataset.model;
+        name = modelLabel(slot.dataset.model) || slot.dataset.model || '';
       }
     });
   });
@@ -33,11 +49,15 @@ function groupNameOf(url) {
 
 // 由图片 URL 反查所属模型 key（下载命名用），找不到返回空串
 function modelKeyOf(url) {
+  if (_lbBatch) {
+    const hit = _batchImgs.find(x => x.url === url);
+    return hit ? hit.key : '';
+  }
   let key = '';
-  document.querySelectorAll('#result .model-sec').forEach(sec => {
+  document.querySelectorAll('#result .gen-slot').forEach(slot => {
     if (key) return;
-    sec.querySelectorAll('.gen-slot img').forEach(img => {
-      if (img.dataset.full === url) key = sec.dataset.model;
+    slot.querySelectorAll('img').forEach(img => {
+      if (img.dataset.full === url) key = slot.dataset.model || '';
     });
   });
   return key;
@@ -47,9 +67,26 @@ function buildLbGroups() {
   const rail = document.getElementById('lbRail');
   const wrap = document.getElementById('lbGroups');
   const lb = document.getElementById('lightbox');
-  const secs = document.querySelectorAll('#result .model-sec');
   if (!wrap || !rail) return;
-  const many = !_lbPlain && secs.length > 1;
+  let groups;
+  if (_lbBatch) {
+    // 按生成顺序去重，保留首次出现的模型顺序
+    const seen = {};
+    groups = [];
+    _batchImgs.forEach(x => { if (!seen[x.key]) { seen[x.key] = 1; groups.push({ key: x.key, label: x.label }); } });
+  } else {
+    // 平铺网格：从 .gen-slot 的 data-model 去重，保留首次出现的模型顺序
+    const seen = {};
+    groups = [];
+    document.querySelectorAll('#result .gen-slot').forEach(slot => {
+      const mk = slot.dataset.model;
+      if (mk && !seen[mk]) {
+        seen[mk] = 1;
+        groups.push({ key: mk, label: modelLabel(mk) || mk });
+      }
+    });
+  }
+  const many = !_lbPlain && !_lbBatch && groups.length > 1;
   rail.style.display = many ? '' : 'none';             // 只有一个模型（或反推/参考图预览）时不显示底部模型栏
   if (lb) lb.classList.toggle('has-models', many);     // 画面同步留出底栏高度
   if (!many) return;
@@ -63,14 +100,12 @@ function buildLbGroups() {
     wrap.appendChild(b);
   };
   addBtn('', '全部');
-  secs.forEach(sec => {
-    const lab = sec.querySelector('.model-label');
-    addBtn(sec.dataset.model, lab ? lab.textContent : sec.dataset.model);
-  });
+  groups.forEach(g => addBtn(g.key, g.label));
 }
 
 function showLightbox(url, plain) {
   _lbPlain = !!plain;
+  _lbBatch = false;   // 普通（文生图）大图走 #result 扫描
   _lbGroup = ''; // 从大图进入默认「全部」
   if (_lbPlain) {
     _lbUrls = [url]; _lbIdx = 0;   // 反推预览 / 参考图：单张，不参与模型分组
@@ -79,6 +114,21 @@ function showLightbox(url, plain) {
     _lbIdx = _lbUrls.indexOf(url);
     if (_lbIdx === -1) { _lbUrls = [url]; _lbIdx = 0; }
   }
+  buildLbGroups();
+  lightboxShow();
+}
+
+// 批量结果大图：同一序号（源图）内可切换，不同序号间不切换
+function showBatchLightbox(url) {
+  _lbPlain = false;
+  _lbBatch = true;
+  _lbGroup = '';
+  const hit = _batchImgs.find(x => x.url === url);
+  const itemId = hit ? hit.itemId : null;
+  _lbUrls = itemId !== null
+    ? _batchImgs.filter(x => x.itemId === itemId).slice().sort((a, b) => (a.order || 0) - (b.order || 0)).map(x => x.url)
+    : _batchImgs.slice().sort((a, b) => (a.itemId - b.itemId) || ((a.order || 0) - (b.order || 0))).map(x => x.url);
+  _lbIdx = Math.max(0, _lbUrls.indexOf(url));
   buildLbGroups();
   lightboxShow();
 }
@@ -153,58 +203,6 @@ function downloadImage(url) {
       a.click();
       a.remove();
     });
-}
-
-async function downloadAllImages() {
-  const urls = [];
-  document.querySelectorAll('#result .gen-slot img').forEach(img => {
-    if (img.dataset.full) urls.push(img.dataset.full);
-  });
-  if (!urls.length) { showErr('没有可下载的图片'); return; }
-  if (!location.protocol.startsWith('http')) {
-    // file:// 无本地服务：降级逐个新标签打开
-    urls.forEach(u => {
-      const a = document.createElement('a');
-      a.href = u; a.target = '_blank'; a.rel = 'noopener';
-      document.body.appendChild(a); a.click(); a.remove();
-    });
-    return;
-  }
-  const btn = document.getElementById('btnDlAll');
-  const setBtn = function (html, disabled) { if (btn) { btn.disabled = disabled; btn.innerHTML = html; } };
-  setBtn('打包中…', true);
-  try {
-    // 按需加载 JSZip（首次使用），打包在浏览器端完成，无需服务端 /dl-zip
-    if (!window.JSZip) await loadScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
-    if (!window.JSZip) throw new Error('JSZip 加载失败');
-    const zip = new JSZip();
-    let ok = 0, fail = 0;
-    // 逐张经 /img 代理同源取 blob（跨域 CDN 无法直接 fetch），并发拉取
-    await Promise.all(urls.map(async function (u, i) {
-      try {
-        const r = await fetch(imgUrl(u, 'download'));
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        const blob = await r.blob();
-        const ext = /png/i.test(blob.type) ? 'png' : /webp/i.test(blob.type) ? 'webp' : 'jpg';
-        zip.file('image_' + String(i + 1).padStart(2, '0') + '.' + ext, blob);
-        ok++;
-      } catch (e) {
-        fail++;
-      }
-      setBtn('打包中… ' + (ok + fail) + ' / ' + urls.length, true);
-    }));
-    if (!ok) throw new Error('没有图片下载成功');
-    const blob = await zip.generateAsync({ type: 'blob' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'images_' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.zip';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-    setBtn(DL_ICON + '批量下载（' + ok + ' 张' + (fail ? '，失败 ' + fail : '') + '）', false);
-  } catch (e) {
-    setBtn(DL_ICON + '批量下载（' + urls.length + ' 张）', false);
-    showErr('批量下载失败：' + (e && e.message ? e.message : e));
-  }
 }
 
 function downloadCurrentImage() { downloadImage(_lbUrls[_lbIdx]); }
@@ -343,7 +341,8 @@ document.addEventListener('keydown', e => {
       ['videoPicker', 'closeVideoPicker'],
       ['charPicker', 'closeCharPicker'],
       ['sizeSettings', 'closeSizeSettings'],
-      ['videoSettings', 'closeVideoSettings']
+      ['videoSettings', 'closeVideoSettings'],
+      ['descModelPicker', 'closeDescModelPicker']
     ];
     for (let i = 0; i < overlays.length; i++) {
       const el = document.getElementById(overlays[i][0]);
@@ -362,199 +361,49 @@ document.addEventListener('keydown', e => {
   else if (lbOpen && e.key === '0') lbZoomReset();
 });
 
-// 文件拖拽与文件名显示
-const dropzone = document.getElementById('dropzone');
-const fileInput = document.getElementById('file');
-const previewImg = document.getElementById('preview');
-
-// 点击上传缩略图 → 大图查看（阻止冒泡，避免触发文件选择）
-function previewUpload(ev) {
-  if (ev) ev.stopPropagation();
-  if (previewImg && previewImg.src) showLightbox(previewImg.src, true);
-}
-
-function showPreview(file) {
-  const placeholder = document.getElementById('dzPlaceholder');
-  const row = document.getElementById('dzPreviewRow');
-  if (!file) {
-    placeholder.style.display = '';
-    row.style.display = 'none';
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = e => {
-    previewImg.src = e.target.result;
-    document.getElementById('fileName').textContent = file.name;
-    placeholder.style.display = 'none';
-    row.style.display = 'flex';
-  };
-  reader.readAsDataURL(file);
-}
-
-fileInput.addEventListener('change', () => {
-  showPreview(fileInput.files[0]);
-});
-['dragover','dragenter'].forEach(ev => dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.add('dragover'); }));
-['dragleave','drop'].forEach(ev => dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.remove('dragover'); }));
-dropzone.addEventListener('drop', e => {
-  const f = e.dataTransfer.files[0];
-  if (f && f.type.startsWith('image/')) {
-    const dt = new DataTransfer();
-    dt.items.add(f);
-    fileInput.files = dt.files;
-    showPreview(f);
-  }
-});
-
-function toggleDescModelUI() {
-  const provider = document.getElementById('descModel').value;
-  // 切换模型时，若输入框为空或仍是旧默认值，则填入对应默认模型名（保留用户自定义）
-  const input = document.getElementById('descModelName');
-  const cur = input.value.trim();
-  const defaults = ['glm-4.6v-flash', 'sensenova-6.8-flash-lite', 'agnes-2.5-flash', 'Qwen/Qwen3.8-27B', 'deepseek-ai/DeepSeek-V4.1-Flash', 'deepseek-ai/DeepSeek-V4-Pro-0813'];
-  if (!cur || defaults.includes(cur)) {
-    if (provider === 'sensenova') input.value = 'sensenova-6.8-flash-lite';
-    else if (provider === 'agnes') input.value = 'agnes-2.5-flash';
-    else if (provider === 'ms') input.value = 'Qwen/Qwen3.8-27B';
-    else input.value = 'glm-4.6v-flash';
-  }
-}
-
-async function describe() {
-  const provider = document.getElementById('descModel').value;
+// 图 → 提示词核心逻辑（单张反推与批量共用）：传入压缩后的 dataURL 与反推模型配置，返回英文 prompt 字符串
+async function reversePrompt(dataUrl, provider, modelName, k, signal) {
   const sense = provider === 'sensenova';
   const agnes = provider === 'agnes';
   const ms = provider === 'ms';
-  // 按所选反推模型取对应 Key，不再依赖文生图页签的选中模型
-  const k = sense ? keySense.value.trim() : agnes ? keyAgnes.value.trim() : ms ? keyMS.value.trim() : keyZhipu.value.trim();
-  const btn = document.getElementById('btnDescribe');
-  const out = document.getElementById('descOut');
-  out.innerHTML = '';
-  const fillBtn0 = document.getElementById('btnFillPrompt');
-  if (fillBtn0) fillBtn0.style.display = 'none';
-
-  if (!k) {
-    const errDiv = document.createElement('div');
-    errDiv.className = 'err';
-    errDiv.textContent = sense ? '请先在上方填写商汤 API Key' : agnes ? '请先在上方填写 Agnes API Key' : ms ? '请先在上方填写魔搭 Token' : '请先在上方填写智谱 API Key';
-    out.appendChild(errDiv);
-    return;
-  }
-  const file = document.getElementById('file').files[0];
-  if (!file) {
-    const errDiv = document.createElement('div');
-    errDiv.className = 'err';
-    errDiv.textContent = '请先上传图片再反推提示词';
-    out.appendChild(errDiv);
-    return;
-  }
-  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>识别中…';
-
-  let dataUrl;
-  try {
-    dataUrl = await compressImage(file);
-  } catch (e) {
-    const errDiv = document.createElement('div');
-    errDiv.className = 'err';
-    errDiv.textContent = '图片读取失败：' + (e && e.message ? e.message : String(e));
-    out.appendChild(errDiv);
-    btn.disabled = false; btn.innerHTML = '反推提示词';
-    return;
-  }
-
-  // 商汤/Agnes/魔搭：如果页面不是通过本地 server（http）打开、也没有代理，就给出提示
-  const _proxyErr = await checkLocalProxyNeeded(sense || agnes || ms);
-  if (_proxyErr) {
-    const errDiv = document.createElement('div');
-    errDiv.className = 'err';
-    errDiv.textContent = _proxyErr;
-    out.appendChild(errDiv);
-    btn.disabled = false; btn.innerHTML = '反推提示词';
-    return;
-  }
-
-  const modelName = document.getElementById('descModelName').value.trim() || (sense ? 'sensenova-6.8-flash-lite' : agnes ? 'agnes-2.5-flash' : ms ? 'Qwen/Qwen3.8-27B' : 'glm-4.6v-flash');
-  let endpoint, model;
+  let endpoint;
   if (sense) {
-    if (location.protocol.startsWith('http')) {
-      endpoint = '/v1/chat/completions';  // http(s) 同源转发（本地 server.py / Functions），忽略代理残留值
-    } else {
-      const proxy = document.getElementById('corsProxy').value.trim();
-      const base = proxy ? proxy.replace(/\/$/, '') : 'https://token.sensenova.cn';
-      endpoint = base + '/v1/chat/completions';
-    }
-    model = modelName;
+    endpoint = '/v1/chat/completions';  // http(s) 同源转发（本地 server.py / Functions）
   } else if (agnes) {
-    if (location.protocol.startsWith('http')) {
-      const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(location.hostname);
-      // Agnes 线上直连上游（走用户 IP，避开 CF 出口被 Agnes 限流）；本地走同源转发
-      endpoint = isLocal ? '/agnes/v1/chat/completions' : (API_AGNES + '/v1/chat/completions');
-    } else {
-      const proxy = document.getElementById('corsProxy').value.trim();
-      const base = proxy ? proxy.replace(/\/$/, '') : 'https://api.agnes-ai.cn';
-      endpoint = base + '/agnes/v1/chat/completions';
-    }
-    model = modelName;
-  } else if (ms) {
-    if (location.protocol.startsWith('http')) {
-      endpoint = '/ms/v1/chat/completions';  // http(s) 同源转发（本地 server.py / Functions）
-    } else {
-      const proxy = document.getElementById('corsProxy').value.trim();
-      const base = proxy ? proxy.replace(/\/$/, '') : 'https://api-inference.modelscope.cn';
-      endpoint = base + '/v1/chat/completions';
-    }
-    model = modelName;
-  } else {
-    endpoint = API + '/chat/completions';
-    model = modelName;
+    const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(location.hostname);
+    // Agnes 线上直连上游（走用户 IP，避开 CF 出口被 Agnes 限流）；本地走同源转发
+    endpoint = isLocal ? '/agnes/v1/chat/completions' : (API_AGNES + '/v1/chat/completions');
+  } else {   // ms
+    endpoint = '/ms/v1/chat/completions';  // http(s) 同源转发（本地 server.py / Functions）
   }
+  const model = modelName;
+
+  const body = {
+    model: model,
+    messages: [{ role: 'user', content: [
+      { type: 'image_url', image_url: { url: dataUrl } },
+      { type: 'text', text: '请详细描述这张图的画面、风格、色彩、光线，然后给一段直接可用于文生图的英文 prompt（含风格与画质词），保持竖版 2:3 构图。只输出 prompt，不要多余说明。' }
+    ]}]
+  };
 
   let lastErr = null;
-  const MAX = 4;
-  for (let attempt = 1; attempt <= MAX; attempt++) {
-    if (attempt > 1) btn.innerHTML = '<span class="spinner"></span>重试中(' + (attempt - 1) + '/3)…';
+  for (let attempt = 1; attempt <= 4; attempt++) {
     try {
       const resp = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Authorization': 'Bearer ' + k, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: model,
-          messages: [{ role: 'user', content: [
-            { type: 'image_url', image_url: { url: dataUrl } },
-            { type: 'text', text: '请详细描述这张图的画面、风格、色彩、光线，然后给一段直接可用于文生图的英文 prompt（含风格与画质词），保持竖版 2:3 构图。只输出 prompt，不要多余说明。' }
-          ]}]
-        })
+        body: JSON.stringify(body),
+        signal: signal
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error ? data.error.message || data.error.code : ('HTTP ' + resp.status));
-      const promptText = (data.choices[0].message.content || '').trim();
-      out.innerHTML = '<label>反推提示词</label><div class="out">' + promptText.replace(/</g,'&lt;') + '</div>';
-      const fillBtn = document.getElementById('btnFillPrompt');
-      if (fillBtn) fillBtn.style.display = '';
-      window._lastPrompt = promptText;
-      btn.disabled = false; btn.innerHTML = '反推提示词';
-      return;
+      return (data.choices[0].message.content || '').trim();
     } catch (e) {
+      if (e && e.name === 'AbortError') throw e;
       lastErr = e;
     }
   }
-
-  const errDiv = document.createElement('div');
-  errDiv.className = 'err';
-  errDiv.textContent = '识别失败（已重试3次）：' + (lastErr && lastErr.message ? lastErr.message : String(lastErr));
-  out.innerHTML = '';
-  out.appendChild(errDiv);
-  btn.disabled = false; btn.innerHTML = '反推提示词';
-}
-
-function fillPrompt() {
-  setPromptText('zh', window._lastPrompt || '');
-  setPromptText('en', '');
-  _promptMainLang = 'zh';
-  switchPromptLang('zh');
-  updatePromptCount();
-  switchTab(0, document.querySelector('.tab'));
-  if (window._lastPrompt) autoTranslate('zh');
+  throw new Error('识别失败（已重试3次）：' + (lastErr && lastErr.message ? lastErr.message : String(lastErr)));
 }
 
 // ---------- 背景模式切换（Vanta 效果组，选择存 localStorage） ----------
@@ -562,14 +411,14 @@ function fillPrompt() {
 // 对象的键顺序即下拉里的显示顺序；BG_MODES 由它派生，不再单独维护数组，避免两处不同步。
 // cfg 在官网（vantajs.com）演示 defaultOptions 基础上，仅把 backgroundColor 改为浅色（让画布回归浅色主题）
 const VANTA_EFFECTS = {
-  vanta:      { label: '飞鸟', file: 'lib/vanta.birds.min.js', fn: 'BIRDS', cfg: { backgroundColor: 0xd8e0f0, color1: 0xff0000, color2: 0x00d1ff, colorMode: 'varianceGradient', birdSize: 1, wingSpan: 30, speedLimit: 5, separation: 20, alignment: 20, cohesion: 20, quantity: 5 } },
-  vantaRings: { label: '光环', file: 'lib/vanta.rings.min.js', fn: 'RINGS', cfg: { backgroundColor: 0xd2e8cc, color: 0x88ff00 } },
-  vantaDots:  { label: '圆点', file: 'lib/vanta.dots.min.js',  fn: 'DOTS',  cfg: { backgroundColor: 0xf4e0c8, color: 0xff8820, color2: 0xff8820, size: 3, spacing: 35, showLines: true } },
-  vantaGlobe: { label: '地球', file: 'lib/vanta.globe.min.js', fn: 'GLOBE', cfg: { backgroundColor: 0xf0d3e0, color: 0xff3f81, color2: 0xffffff, size: 1, points: 10, maxDistance: 20, spacing: 15, showDots: true } }
+  vanta:      { label: '飞鸟', thumb: 'assets/img/birds.webp', file: 'lib/vanta.birds.min.js', fn: 'BIRDS', cfg: { backgroundColor: 0xd8e0f0, color1: 0xff0000, color2: 0x00d1ff, colorMode: 'varianceGradient', birdSize: 1, wingSpan: 30, speedLimit: 5, separation: 20, alignment: 20, cohesion: 20, quantity: 5 } },
+  vantaRings: { label: '光环', thumb: 'assets/img/rings.webp', file: 'lib/vanta.rings.min.js', fn: 'RINGS', cfg: { backgroundColor: 0xd2e8cc, color: 0x88ff00 } },
+  vantaDots:  { label: '圆点', thumb: 'assets/img/dots.webp', file: 'lib/vanta.dots.min.js',  fn: 'DOTS',  cfg: { backgroundColor: 0xf4e0c8, color: 0xff8820, color2: 0xff8820, size: 3, spacing: 35, showLines: true } },
+  vantaGlobe: { label: '地球', thumb: 'assets/img/globe.webp', file: 'lib/vanta.globe.min.js', fn: 'GLOBE', cfg: { backgroundColor: 0xf0d3e0, color: 0xff3f81, color2: 0xffffff, size: 1, points: 10, maxDistance: 20, spacing: 15, showDots: true } }
 };
-// 静态图片背景（非 Vanta 动画）：url 直接作为 body 背景图
+// 静态图片背景（非 Vanta 动画）：url 作为 body 背景图，thumb 是网格缩略图（本地图片，离线可用）
 const BG_IMAGES = {
-  naruto: { label: '鸣人', url: 'https://z.wiki/u/9oSPMceyI' }
+  naruto: { label: '鸣人', thumb: 'assets/img/nt.webp', url: 'assets/img/nt.webp' }
 };
 const BG_NONE = 'none';
 const BG_MODES = [BG_NONE].concat(Object.keys(BG_IMAGES), Object.keys(VANTA_EFFECTS));   // "默认"放最前，再是图片背景 + Vanta 效果
@@ -616,47 +465,72 @@ async function ensureVanta(m) {
     if (document.body.classList.contains('bg-' + m)) {
       BG_MODES.forEach(function (k) { document.body.classList.remove('bg-' + k); });
       try { localStorage.removeItem('bg_mode'); } catch (e2) {}
-      bgLbxRefresh('');
+      bgGridRefresh(BG_NONE);
     }
   }
 }
-// 背景下拉：Headless UI Listbox 风格（选项由 BG_MODES 自动生成，选中项打勾 + 触发按钮显示当前值）
-function bgLbxRefresh(m) {
-  const val = document.getElementById('bgLbxValue');
-  if (val) val.textContent = bgLabel(m);
-  const list = document.getElementById('bgLbxList');
-  if (list) list.querySelectorAll('.lbx-opt').forEach(function (o) { o.classList.toggle('sel', o.dataset.value === m); });
+// 背景网格面板：侧边栏光圈按钮切换显隐，卡片缩略图由 BG_MODES 自动生成，选中卡片高亮
+let _bgMode = BG_NONE;
+function bgThumb(m) {
+  if (m === BG_NONE) return null;
+  if (VANTA_EFFECTS[m] && VANTA_EFFECTS[m].thumb) return VANTA_EFFECTS[m].thumb;
+  if (BG_IMAGES[m] && BG_IMAGES[m].thumb) return BG_IMAGES[m].thumb;
+  return null;
 }
-function bgLbxInit() {
-  const btn = document.getElementById('bgLbxBtn');
-  const list = document.getElementById('bgLbxList');
-  if (!btn || !list) return;
-  if (!list.childElementCount) {   // 选项列表由 BG_MODES 自动生成
-    const checkSvg = '<svg class="lbx-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
-    BG_MODES.forEach(function (m) {
-      const li = document.createElement('li');
-      li.className = 'lbx-opt';
-      li.dataset.value = m;
-      li.setAttribute('role', 'option');
-      li.setAttribute('tabindex', '-1');
-      li.innerHTML = checkSvg + bgLabel(m);
-      list.appendChild(li);
-    });
+function bgGridRender() {
+  const grid = document.getElementById('bgGrid');
+  if (!grid) return;
+  grid.innerHTML = BG_MODES.map(function (m) {
+    const thumb = bgThumb(m);
+    const cls = 'g-card' + (thumb ? '' : ' g-card-default');   // 无缩略图（默认）：显示实际默认渐变的预览
+    const style = thumb ? 'background-image:url(\'' + thumb + '\')' : '';
+    return '<div class="' + cls + (m === _bgMode ? ' active' : '') + '" data-id="' + m + '" role="button" tabindex="0" aria-label="' + bgLabel(m) + ' 背景"' + (style ? ' style="' + style + '"' : '') + '><div class="g-label">' + bgLabel(m) + '</div></div>';
+  }).join('');
+}
+function bgGridRefresh(m) {
+  _bgMode = m;
+  const grid = document.getElementById('bgGrid');
+  if (grid) grid.querySelectorAll('.g-card').forEach(function (c) { c.classList.toggle('active', c.dataset.id === m); });
+}
+function toggleBgPanel() {
+  const panel = document.getElementById('bgPanel');
+  const btn = document.getElementById('bgApertureBtn');
+  if (!panel) return;
+  const open = panel.classList.toggle('show');
+  if (btn) btn.classList.toggle('panel-open', open);
+}
+function closeBgPanel() {
+  const panel = document.getElementById('bgPanel');
+  const btn = document.getElementById('bgApertureBtn');
+  if (panel) panel.classList.remove('show');
+  if (btn) btn.classList.remove('panel-open');
+}
+function bgPanelInit() {
+  const btn = document.getElementById('bgApertureBtn');
+  const panel = document.getElementById('bgPanel');
+  if (!btn || !panel) return;
+  bgGridRender();
+  // 面板紧贴侧边栏（留 12px 缝隙）：侧边栏宽度变化（折叠/展开）时同步 --sidebar-w
+  const sidebar = document.getElementById('sidebar');
+  if (sidebar && typeof ResizeObserver !== 'undefined') {
+    const sync = function () { document.documentElement.style.setProperty('--sidebar-w', sidebar.offsetWidth + 'px'); };
+    sync();
+    new ResizeObserver(sync).observe(sidebar);
   }
-  const closeLbx = function () { if (!list.hidden) { list.hidden = true; btn.setAttribute('aria-expanded', 'false'); } };
-  btn.addEventListener('click', function (e) {
-    e.stopPropagation();
-    const open = list.hidden;
-    list.hidden = !open;
-    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open) { const sel = list.querySelector('.lbx-opt.sel'); if (sel) sel.scrollIntoView({ block: 'nearest' }); }
+  btn.addEventListener('click', function (e) { e.stopPropagation(); toggleBgPanel(); });
+  panel.addEventListener('click', function (e) {
+    const card = e.target.closest('.g-card');
+    if (card) setBgMode(card.dataset.id);
   });
-  list.addEventListener('click', function (e) {
-    const opt = e.target.closest('.lbx-opt');
-    if (opt) { setBgMode(opt.dataset.value); closeLbx(); }
+  panel.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const card = e.target.closest('.g-card');
+    if (card) { e.preventDefault(); setBgMode(card.dataset.id); }
   });
-  document.addEventListener('click', closeLbx);
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeLbx(); });
+  document.addEventListener('click', function (e) {
+    if (!panel.contains(e.target) && !btn.contains(e.target)) closeBgPanel();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeBgPanel(); });
 }
 function setBgMode(m) {
   const body = document.body;
@@ -683,12 +557,14 @@ function setBgMode(m) {
     body.style.backgroundColor = '';   // 回落到 CSS 默认 var(--bg)
   }
   try { localStorage.setItem('bg_mode', m); } catch (e) {}
-  bgLbxRefresh(m);
+  bgGridRefresh(m);
   ensureVanta(m);
 }
 (function () {
   let m = localStorage.getItem('bg_mode');
-  if (!m || BG_MODES.indexOf(m) < 0) m = null;   // 无记忆：保持"默认"、无动画、无勾选
-  bgLbxInit();
-  if (m) setBgMode(m);   // 有记忆才恢复（含"默认"）
+  if (!m || BG_MODES.indexOf(m) < 0) m = BG_NONE;   // 无记忆：保持"默认"
+  _bgMode = m;
+  bgPanelInit();
+  if (m !== BG_NONE) setBgMode(m);   // 有记忆才恢复（含动画/图片背景）
+  else bgGridRefresh(BG_NONE);
 })();

@@ -1,255 +1,63 @@
-// ---------- 提示词自动翻译（中文 ↔ 英文，Chrome 内置 Translator API · 端侧模型） ----------
-// 参考 tool/translate.html：不调用任何云端模型 / 接口，翻译全部在本机完成，内容不出设备
-// 「中文/英文」标签切换两个输入框；在任一框输入都会自动判断方向后翻译到另一栏。不限字数。
-// 防循环靠 _promptFillGuard：由翻译写回的赋值不触发反向翻译（切标签只改 display，不产生 input 事件）
-// 生图时用 _promptMainLang 指向的那一版 = 你最后一次在哪个框里打字
-// 要求 Chrome 138+ 桌面版；首次翻译会下载语言包（一次性，只含语言数据不含你的内容），之后可离线
-let _promptMainLang = 'zh';
-let _promptFillGuard = false;
-let _promptTimer = null;
-let _promptSeq = 0;
-let _promptTransCache = null;     // { key, t }：每个语言对只创建一次
-let _promptTransPending = null;   // { key: Promise }：同语言对正在创建时复用同一个 Promise，避免两个 monitor 抢状态
-let _promptDetector = null;       // LanguageDetector 实例（复用，别每次按键停顿都 create 一次）
-let _promptDetectorPending = null;
-
-// 含中日韩表意字 / 假名 / 谚文即视为「非英文」；LanguageDetector 不可用时用它兜底判断方向
+// ---------- 提示词输入（即梦式单输入框，无双栏翻译） ----------
+// 含中日韩表意字 / 假名 / 谚文即视为「非英文」（提示词库按内容判断语言用）
 function isZhText(t) {
   return /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/.test(t);
 }
-function hasLocalTranslator() { return typeof window.Translator !== 'undefined'; }
-function promptStatus(msg, color) {
-  const n = document.getElementById('promptTransState');
-  if (!n) return;
-  n.textContent = msg || '';
-  n.style.color = color || 'var(--muted)';
-}
-function promptEl(lang) { return document.getElementById(lang === 'en' ? 'promptEn' : 'prompt'); }
-function promptTextOf(lang) { const e = promptEl(lang); return e ? e.value.trim() : ''; }
-function setPromptText(lang, val) {
-  const e = promptEl(lang);
-  if (!e) return;
-  _promptFillGuard = true;
-  e.value = val;
-  _promptFillGuard = false;
-  updatePromptClearBtns();
-}
-// 提示词/翻译结果 滑动药丸：把白色 pill 定位到当前激活的 tab
-let _promptPillInit = false;
-function movePromptPill() {
-  const seg = document.getElementById('promptLangSeg');
-  if (!seg) return;
-  const pill = seg.querySelector('.pill');
-  const active = seg.querySelector('.seg-tab.active');
-  if (!pill || !active) return;
-  const a = active.getBoundingClientRect();
-  const b = seg.getBoundingClientRect();
-  if (!b.width) return;   // 面板未显示（display:none），跳过
-  const first = !_promptPillInit;
-  _promptPillInit = true;
-  if (first) pill.style.transition = 'none';   // 首次定位不带动画（避免从 0 宽生长）
-  pill.style.width = a.width + 'px';
-  pill.style.transform = 'translateX(' + (a.left - b.left) + 'px)';
-  if (first) requestAnimationFrame(function () { pill.style.transition = ''; });
-}
-window.addEventListener('resize', movePromptPill);
-requestAnimationFrame(movePromptPill);
-
-function switchPromptLang(lang) {
-  _promptMainLang = lang;   // 点标签 = 决定用哪一版作为主语言，字数也跟随切换
-  // 整个容器一起显隐：计数/清空按钮是容器的子元素，只隐藏 textarea 会留下计数残影
-  document.getElementById('promptZhField').style.display = lang === 'zh' ? '' : 'none';
-  document.getElementById('promptEnField').style.display = lang === 'en' ? '' : 'none';
-  document.getElementById('tabZh').classList.toggle('active', lang === 'zh');
-  document.getElementById('tabEn').classList.toggle('active', lang === 'en');
-  movePromptPill();   // 药丸跟随当前激活 tab
-  updatePromptClearBtns();
+// 灵感卡片：填入提示词并聚焦
+function fillText(text) {
+  const ta = document.getElementById('prompt');
+  if (ta) { ta.value = text; ta.focus(); }
   updatePromptCount();
-  const e = lang === 'en' ? document.getElementById('promptEn') : document.getElementById('prompt');
-  try { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } catch (err) {}
+  updateBtn();
 }
-// 清空按钮：仅在有内容时显示（翻译结果只读，无清空按钮）
-function updatePromptClearBtns() {
-  const pairs = [['prompt', 'promptClear']];
-  pairs.forEach(function (p) {
-    const ta = document.getElementById(p[0]), btn = document.getElementById(p[1]);
-    if (ta && btn) btn.classList.toggle('show', !!ta.value);
-  });
-}
-function clearPrompt(lang) {
-  setPromptText(lang, '');
-  setPromptText(lang === 'zh' ? 'en' : 'zh', '');   // 另一栏是它的翻译，一并清掉避免留半截
-  _promptMainLang = lang;
-  updatePromptCount();
-  updatePromptClearBtns();
-  promptStatus('');
-  const e = promptEl(lang);
-  if (e) { try { e.focus(); } catch (err) {} }
-}
+// ---------- 输入框打字机占位：空且未聚焦时循环演示提示语（聚焦/有内容由 CSS 隐藏） ----------
+(function () {
+  const ta = document.getElementById('prompt');
+  const tw = document.getElementById('typeText');
+  if (!ta || !tw) return;
+  const phrases = ['一只在赛博朋克街道散步的赛博猫…', '新海诚风格的天空，云层中透出阳光…', '3D 粘土风格的小房子，微距摄影…', '水墨画风格的中国龙，腾云驾雾…'];
+  let pi = 0, ci = 0, deleting = false, speed = 110;
+  function tick() {
+    const cur = phrases[pi];
+    if (deleting) { ci--; tw.textContent = cur.slice(0, ci); speed = 35; }
+    else { ci++; tw.textContent = cur.slice(0, ci); speed = 110; }
+    if (!deleting && ci === cur.length) { deleting = true; speed = 2200; }
+    else if (deleting && ci === 0) { deleting = false; pi = (pi + 1) % phrases.length; speed = 500; }
+    setTimeout(tick, speed);
+  }
+  setTimeout(tick, 700);
+})();
 function onPromptInput(lang) {
-  if (_promptFillGuard) return;
-  _promptMainLang = lang;
   updatePromptCount();
-  updatePromptClearBtns();
-  promptStatus(lang === 'zh' ? '输入中文 → 自动翻译成英文' : '输入英文 → 自动翻译成中文');
-  if (_promptTimer) clearTimeout(_promptTimer);
-  _promptTimer = setTimeout(function () { autoTranslate(lang); }, 550);
+  updateBtn();   // 有/无内容实时切换发送键 可点/淡色禁用
 }
-// 部分 Chrome 版本只接受 'zh-Hans' 而不是 'zh'，逐个探测语言对可用性
-async function resolveLangCode(code) {
-  const other = (code === 'zh' || code === 'zh-Hans') ? 'en' : 'zh';
-  for (const c of (code === 'zh' ? ['zh', 'zh-Hans'] : [code])) {
-    try {
-      const a = await window.Translator.availability({ sourceLanguage: c, targetLanguage: other });
-      if (a !== 'unavailable') return c;
-    } catch (e) {}
-  }
-  return code;
+// 输入框右下角主键：空闲=生成（上箭头），生成中=停止（方块）——同一个按钮两种状态
+const STOP_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>';
+function composerMainBtn() {
+  if (_genAbort) { stopGen(); return; }   // 生成中：点它 = 停止
+  if (window._i2iRunning) { stopBatch(); return; }  // 图生图批量生成中：点它 = 停止
+  if (typeof _genMode !== 'undefined' && _genMode === 'i2i') { i2iGenerate(); return; }  // 图生图：走批量能力
+  generate();
 }
-// 语言包「已就绪」记忆：localStorage 存已下载过的语言对（如 'zh-Hans>en'），
-// 刷新后再次翻译不再显示准备/下载提示。换浏览器/清站点数据后会自动回到首次提示流程。
-const LANGPACK_KEY = 'prompt_langpacks';
-function langpackReady(src, dst) {
-  try {
-    const arr = JSON.parse(localStorage.getItem(LANGPACK_KEY) || '[]');
-    return Array.isArray(arr) && arr.indexOf(src + '>' + dst) >= 0;
-  } catch (e) { return false; }
-}
-function langpackMark(src, dst) {
-  try {
-    const arr = JSON.parse(localStorage.getItem(LANGPACK_KEY) || '[]');
-    const k = src + '>' + dst;
-    if (Array.isArray(arr) && arr.indexOf(k) < 0) { arr.push(k); localStorage.setItem(LANGPACK_KEY, JSON.stringify(arr)); }
-  } catch (e) {}
-}
-async function promptTranslator(srcCode, dstCode) {
-  srcCode = await resolveLangCode(srcCode);
-  dstCode = await resolveLangCode(dstCode);
-  const key = srcCode + '\u0001' + dstCode;
-  if (_promptTransCache && _promptTransCache.key === key) return _promptTransCache.t;
-  _promptTransPending = _promptTransPending || {};
-  if (_promptTransPending[key]) return _promptTransPending[key];   // 并发的同语言对请求复用，别建两个 monitor
-  // 语言包下载一次后浏览器会缓存；用 localStorage 记住「这个语言对已就绪」，
-  // 刷新页面后再次翻译就不再显示准备/下载提示（避免每次刷新都虚惊一场）
-  const ready = langpackReady(srcCode, dstCode);
-  if (!ready) promptStatus('首次使用此语言对，正在准备本地语言包…');
-  const p = (async function () {
-    let cleanup = function () {};
-    try {
-      const t = await window.Translator.create({
-        sourceLanguage: srcCode,
-        targetLanguage: dstCode,
-        monitor(m) {
-          let settled = false;
-          const clean = function () {
-            if (settled) return;
-            settled = true;
-            m.removeEventListener('downloadprogress', onProg);
-            m.removeEventListener('downloadcomplete', onDone);
-            m.removeEventListener('downloaderror', onErr);
-          };
-          const onProg = function (e) {
-            if (ready) return;   // 已就绪：就算浏览器又触发一次进度事件也不打扰
-            const pct = e.total ? Math.round((e.loaded / e.total) * 100) + '%' : '…';
-            promptStatus('正在下载本地语言包… ' + pct + '（一次性，仅语言数据，不含你的内容）');
-          };
-          const onDone = clean;
-          const onErr = clean;
-          m.addEventListener('downloadprogress', onProg);
-          m.addEventListener('downloadcomplete', onDone);
-          m.addEventListener('downloaderror', onErr);
-          cleanup = clean;
-        }
-      });
-      return t;
-    } finally {
-      // create 收尾（成功或失败）就摘监听：迟到的 progress 事件不得再把「已自动翻译」盖回「正在下载」
-      cleanup();
+// Enter 发送（Shift+Enter 换行）；中文输入法选词期间的 Enter 不触发（isComposing 保护）；生成中/空提示词 Enter 不操作
+(function () {
+  const ta = document.getElementById('prompt');
+  if (!ta) return;
+  ta.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      if (_genAbort) return;
+      if (window._i2iRunning) return;
+      if (typeof _genMode !== 'undefined' && _genMode === 'i2i') { i2iGenerate(); return; }
+      if (!ta.value.trim()) return;   // 空提示词：与禁用态的发送键一致，不弹错误
+      generate();
     }
-  })();
-  _promptTransPending[key] = p;
-  try {
-    const t = await p;
-    _promptTransCache = { key: key, t: t };
-    langpackMark(srcCode, dstCode);   // 就绪后记下来，下次刷新不用再走提示流程
-    if (!ready) promptStatus('语言包已就绪');   // 进度文案到此结束，状态落回中性，后续由翻译流程接管
-    return t;
-  } finally {
-    if (_promptTransPending && _promptTransPending[key] === p) delete _promptTransPending[key];
-  }
-}
-// 复用同一个 LanguageDetector：之前每次按键停顿都 create 一次，既慢又可能拖住方向判断
-async function getPromptDetector() {
-  if (_promptDetector) return _promptDetector;
-  if (typeof window.LanguageDetector === 'undefined') return null;
-  if (_promptDetectorPending) return _promptDetectorPending;
-  _promptDetectorPending = window.LanguageDetector.create().then(function (d) {
-    _promptDetector = d;
-    return d;
-  }, function () {
-    _promptDetectorPending = null;
-    return null;
   });
-  return _promptDetectorPending;
-}
-// 自动判断翻译方向：优先用 Chrome 的 LanguageDetector，不可用时退回字符统计
-async function detectPromptDir(text) {
-  const d = await getPromptDetector();
-  if (d) {
-    try {
-      const res = await d.detect(text);
-      const lang = (res && res[0] && res[0].detectedLanguage) || '';
-      if (lang.indexOf('zh') === 0) return { src: 'zh', dst: 'en' };
-      if (lang.indexOf('en') === 0) return { src: 'en', dst: 'zh' };
-    } catch (e) {}
-  }
-  return isZhText(text) ? { src: 'zh', dst: 'en' } : { src: 'en', dst: 'zh' };
-}
-async function autoTranslate(lang) {
-  const src = promptTextOf(lang);
-  const other = lang === 'zh' ? 'en' : 'zh';
-  const seq = ++_promptSeq;
-  if (!src) { setPromptText(other, ''); promptStatus(''); return; }
-  if (!hasLocalTranslator()) {
-    promptStatus('当前浏览器不支持本地翻译：请用 Chrome 138+ 桌面版打开本页', '#dc2626');
-    return;
-  }
-  const dir = await detectPromptDir(src);
-  if (seq !== _promptSeq) return;
-  promptStatus('本机翻译中…（' + (dir.src === 'zh' ? '中文 → 英文' : '英文 → 中文') + '）');
-  try {
-    const t = await promptTranslator(dir.src, dir.dst);
-    const out = await t.translate(src);
-    const clean = String(out || '').trim();
-    if (!clean) throw new Error('翻译结果为空');
-    // 用户在等待期间又改了内容或切了栏，就不覆盖
-    if (seq !== _promptSeq || _promptMainLang !== lang || promptTextOf(lang) !== src) return;
-    setPromptText(other, clean);
-    promptStatus('已自动翻译 → ' + (dir.dst === 'zh' ? '中文' : '英文'), '#16a34a');
-  } catch (e) {
-    if (seq !== _promptSeq) return;
-    promptStatus('翻译失败：' + ((e && e.message) || e), '#dc2626');
-  }
-}
-// 页面加载时探测本地翻译引擎，结果显示在标签行右侧
-async function checkPromptEngine() {
-  if (!hasLocalTranslator()) {
-    promptStatus('需 Chrome 138+ 桌面版才有本地翻译', '#d97706');
-    return;
-  }
-  try {
-    const a = await window.Translator.availability({ sourceLanguage: 'zh', targetLanguage: 'en' });
-    if (a === 'unavailable') { promptStatus('本地翻译不支持该语言对', '#d97706'); return; }
-    promptStatus(a === 'installed' ? '本地翻译就绪 · 已可离线' : '本地翻译就绪');
-  } catch (e) {
-    promptStatus('本地翻译引擎检测失败', '#d97706');
-  }
-}
-// 生图实际使用的提示词：最后一次在哪个栏输入，就用哪一版；该栏为空则回退到另一栏
+})();
+// 生图实际使用的提示词（单输入框）
 function promptForGeneration() {
-  const t = promptTextOf(_promptMainLang);
-  if (t) return t;
-  return promptTextOf(_promptMainLang === 'zh' ? 'en' : 'zh');
+  const ta = document.getElementById('prompt');
+  return ta ? ta.value.trim() : '';
 }
 
 function updatePromptCount() {
@@ -279,45 +87,41 @@ updatePromptCount();
 async function genOne(modelKey, prompt, size, k, signal) {
   const sense = modelKey === 'sensenova';
   const agnes = modelKey === 'agnes21' || modelKey === 'agnes25';
-  const cf = modelKey === 'cfFlux' || modelKey === 'cfSdxl' || modelKey === 'cfSdxlBase';
-  const ms = modelKey === 'msZimg';
+  const cf = isCFKey(modelKey);
+  const ms = isMSKey(modelKey);
   let baseUrl;
   if (sense) baseUrl = API_SENSE;
   else if (agnes) baseUrl = API_AGNES;
   else if (cf) baseUrl = API_CF;
-  else if (ms) baseUrl = API_MS;
-  else baseUrl = API;
+  else baseUrl = API_MS;   // 魔搭系（cf/ms 各自提前 return，此处为兜底）
   if (sense || agnes || cf || ms) {
-    if (location.protocol.startsWith('http')) {
-      const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(location.hostname);
-      // Agnes 线上直连上游：不经 Functions 转发，出口从 CF 数据中心 IP 改为用户本机 IP，避开 Agnes 对 CF IP 的限流
-      // 本地（localhost）仍走同源转发（server.py）；其余模型一律同源转发
-      if (agnes && !isLocal) {
-        // baseUrl 保持 API_AGNES，下面 endpoint 拼不带 /agnes 前缀
-      } else {
-        baseUrl = '';  // http(s) 同源转发（本地 server.py / 部署的 Functions），无需 CORS
-      }
+    const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(location.hostname);
+    // Agnes 线上直连上游：不经 Functions 转发，出口从 CF 数据中心 IP 改为用户本机 IP，避开 Agnes 对 CF IP 的限流
+    // 本地（localhost）仍走同源转发（server.py）；其余模型一律同源转发
+    if (agnes && !isLocal) {
+      // baseUrl 保持 API_AGNES，下面 endpoint 拼不带 /agnes 前缀
     } else {
-      const proxy = document.getElementById('corsProxy').value.trim();
-      if (proxy) {
-        localStorage.setItem('cors_proxy', proxy);
-        baseUrl = proxy.replace(/\/$/, '');
-      }
+      baseUrl = '';  // http(s) 同源转发（本地 server.py / 部署的 Functions），无需 CORS
     }
   }
-  // Cloudflare：flux 固定 1024 返回 base64 JSON；SDXL 尺寸可调、直接返回图片字节
+  // Cloudflare 系：FLUX.2 Klein 走 multipart/form-data（width/height 256-1920，steps 固定 4）
   if (cf) {
-    const isFlux = modelKey === 'cfFlux';
-    if (isFlux) prompt = truncatePrompt(prompt, PROMPT_MAX_CF_FLUX);   // Flux1 上限 2048
-    const cfModel = isFlux ? MODEL_CF_FLUX : (modelKey === 'cfSdxlBase' ? MODEL_CF_SDXL_BASE : MODEL_CF_SDXL);
-    const endpoint = baseUrl + '/cf/run/' + cfModel;
+    prompt = truncatePrompt(prompt, PROMPT_MAX_CF_FLUX);   // Flux 系列上限 2048
+    const modelId = modelKey === 'cfKlein4b' ? MODEL_CF_KLEIN_4B : MODEL_CF_KLEIN_9B;
+    const endpoint = baseUrl + '/cf/run/' + modelId;
+    const acid = keyCFAccount ? keyCFAccount.value.trim() : '';
     const p = String(size).split('x');
-    const fixed = isFlux || modelKey === 'cfSdxlBase';   // Flux1 与 SDXL-Base 输出固定 1024×1024
-    const cfBody = isFlux ? { prompt: prompt, steps: 4 } : { prompt: prompt, width: fixed ? 1024 : (+p[0] || 1024), height: fixed ? 1024 : (+p[1] || 1024) };
-    const r = await fetch(endpoint, {
+    const w = parseInt(p[0], 10) || 1024, h = parseInt(p[1], 10) || 1024;
+    let r;
+    // FLUX.2 Klein：即使只有提示词也必须用 multipart/form-data，Content-Type 交给浏览器自动带 boundary
+    const fd = new FormData();
+    fd.append('prompt', prompt);
+    fd.append('width', String(w));
+    fd.append('height', String(h));
+    r = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + k, 'Content-Type': 'application/json', 'X-CF-Account-Id': keyCFAccount ? keyCFAccount.value.trim() : '' },
-      body: JSON.stringify(cfBody),
+      headers: { 'Authorization': 'Bearer ' + k, 'X-CF-Account-Id': acid },
+      body: fd,
       signal: signal
     });
     const ct = r.headers.get('Content-Type') || '';
@@ -341,16 +145,29 @@ async function genOne(modelKey, prompt, size, k, signal) {
       fr.readAsDataURL(blob);
     });
   }
-  // 魔搭 Z-Image：异步任务（提交 → 轮询 → output_images[0]）
+  // 魔搭系模型：异步任务（提交 → 轮询 → output_images[0]）
   if (ms) {
     prompt = truncatePrompt(prompt, PROMPT_MAX_MS);   // 魔搭上限 4000
     const p = String(size).split('x');
     const endpoint = baseUrl + '/ms/v1/images/generations';
+    const reqBody = {
+      model: msModelId(modelKey),
+      prompt: prompt,
+      size: size,
+      width: +p[0] || 1024,
+      height: +p[1] || 1024,
+      num_inference_steps: 9
+    };
+    // Fibo 是图像编辑模型，必须带参考图（image_url 接受 dataURL）；无参考图直接报错，不浪费一次请求
+    if (modelKey === 'msFibo') {
+      if (!_refImage) throw new Error('Fibo 是图像编辑模型，需要参考图：请先在输入框左下角「＋」添加一张图片');
+      reqBody.image_url = _refImage;
+    }
     const r = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Authorization': 'Bearer ' + k, 'Content-Type': 'application/json', 'X-ModelScope-Async-Mode': 'true' },
       // 魔搭文档里 Z-Image-Turbo 的尺寸字段是 size 字符串；这里同时带上 width/height，两者任一被网关认下都不会跑偏
-      body: JSON.stringify({ model: MODEL_MS_ZIMG, prompt: prompt, size: size, width: +p[0] || 1024, height: +p[1] || 1024, num_inference_steps: 9 }),
+      body: JSON.stringify(reqBody),
       signal: signal
     });
     const d = await r.json();
@@ -391,7 +208,7 @@ async function genOne(modelKey, prompt, size, k, signal) {
     modelName = MODEL_SENSE;
     endpoint = baseUrl + '/v1/images/generations';
     body = { model: modelName, prompt, size, watermark: false, prompt_extend: true, response_format: 'url' };
-  } else if (agnes) {
+  } else {   // agnes
     modelName = modelKey === 'agnes25' ? MODEL_AGNES_25 : MODEL_AGNES_21;
     // 直连上游走 /v1/，走同源转发走 /agnes/v1/（Functions 去掉 /agnes 前缀）
     endpoint = baseUrl + (baseUrl ? '/v1/images/generations' : '/agnes/v1/images/generations');
@@ -401,10 +218,6 @@ async function genOne(modelKey, prompt, size, k, signal) {
     body = { model: modelName, prompt, size, extra_body: { response_format: 'url' } };
     // 参考图（图生图/多图合成，Agnes 2.0 支持）——仅单模型模式生效，全部模式不传参考图
     if (_refImage && !isAll()) body.extra_body.image = [_refImage];
-  } else {
-    modelName = MODEL_COGVIEW;
-    endpoint = baseUrl + '/images/generations';
-    body = { model: modelName, prompt, size };
   }
   const hdrs = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + k };
   let resp = await fetch(endpoint, {
@@ -451,11 +264,6 @@ async function genOne(modelKey, prompt, size, k, signal) {
   throw new Error('上游未返回图片地址：' + JSON.stringify(data).slice(0, 200));
 }
 
-function switchModelView(key) {
-  document.querySelectorAll('.model-sec').forEach(s => s.style.display = s.dataset.model === key ? '' : 'none');
-  document.querySelectorAll('.model-tab').forEach(t => t.classList.toggle('active', t.dataset.model === key));
-}
-
 // ---- 生成结果渲染 / 重试 / 小并发 ----
 let _lastCtx = null; // 最近一次生成上下文：{prompt, size, models:{mk:{key, slots}}}
 
@@ -468,52 +276,45 @@ let _lastCtx = null; // 最近一次生成上下文：{prompt, size, models:{mk:
 // 上 CF 后把 grid 分支改成 p + '&w=640' 即可启用 —— 那时缩放发生在边缘，才真正省时间。
 function imgUrl(url, purpose) {
   if (!/^https?:\/\//i.test(url)) return url;             // data:/blob:/其它：内联内容，没有 URL 可拼
-  if (!location.protocol.startsWith('http')) return url;  // file:// 直开：没有本地服务可代理
   const p = location.origin + '/img?url=' + encodeURIComponent(url);
   return purpose === 'download' ? p : url;
 }
 
 // 预留显示比例：按本次请求的尺寸先占好位，出图前后盒子尺寸一致（消除网格抖动）
 function reservedRatio(mk, size) {
-  // Cloudflare 的 Flux 与 SDXL-Base 输出固定 1024×1024，与所选尺寸无关
-  const src = (mk === 'cfFlux' || mk === 'cfSdxlBase') ? '1024x1024' : String(size || '1024x1024');
+  const src = String(size || '1024x1024');
   const p = src.split('x');
   const w = parseInt(p[0], 10) || 1024;
   const h = parseInt(p[1], 10) || 1024;
   return w + ' / ' + h;
 }
 function imgBoxOpen(ratio) {
-  return ratio ? '<div class="img-wrap ratio" style="aspect-ratio:' + ratio + '">' : '<div class="img-wrap">';
+  return '<div class="img-wrap">';
 }
 // 占位骨架：与最终图片同一个盒子，避免「生成中 → 出图」时高度跳变
 function slotSkeleton(i, ratio, text) {
-  return '<div class="slot-label">图片 ' + (i+1) + '</div>' +
-    imgBoxOpen(ratio) +
-      '<div class="img-loading"><span class="spinner"></span>' + text + '</div>' +
-    '</div>';
+  return imgBoxOpen(ratio) +
+    '<div class="img-loading">' + genLoaderHTML() + '</div>' +
+  '</div>';
 }
 
 // 下载按钮图标：b.html 第一种用的描边托盘箭头（stroke:currentColor，自动跟着白字变色）
 const DL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
 
 function renderSlot(i, url, ratio) {
-  return '<div class="slot-label">图片 ' + (i+1) + '</div>' +
-    imgBoxOpen(ratio) +
-      '<div class="img-loading"><span class="spinner"></span>加载中…</div>' +
-      '<img src="' + imgUrl(url, 'grid') + '" alt="生成结果 ' + (i+1) + '" decoding="async" onload="imgLoaded(this)" onerror="imgFailed(this)" onclick="showLightbox(this.dataset.full)" data-full="' + url + '" style="cursor:zoom-in">' +
-    '</div>' +
-    '<div class="slot-actions">' +
-      '<button class="btn-dl" onclick="downloadImage(this.dataset.url)" data-url="' + url + '">' + DL_ICON + '下载</button>' +
-    '</div>';
+  return imgBoxOpen(ratio) +
+    '<div class="img-loading">' + genLoaderHTML() + '</div>' +
+    '<img src="' + imgUrl(url, 'grid') + '" alt="生成结果 ' + (i+1) + '" decoding="async" onload="imgLoaded(this)" onerror="imgFailed(this)" onclick="showLightbox(this.dataset.full)" data-full="' + url + '">' +
+  '</div>';
 }
 
 function renderFail(mk, i, e) {
-  let msg = (e && e.message ? e.message : String(e));
-  if (msg.length > 220) msg = msg.slice(0, 220) + '…';
   return '<div class="slot-loading err">' +
-    '<div class="fail-msg">图片 ' + (i+1) + ' 失败：' + msg + '</div>' +
     '<div class="slot-actions fail-actions">' +
-      '<button class="ghost" onclick="retrySlot(\'' + mk + '\',' + i + ')">↻ 重试这张</button>' +
+      '<button class="ghost" onclick="retrySlot(\'' + mk + '\',' + i + ')">' +
+        '<svg class="retry-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>' +
+        '重试' +
+      '</button>' +
     '</div></div>';
 }
 
@@ -523,6 +324,7 @@ async function retrySlot(mk, idx) {
   const m = ctx.models[mk];
   const slot = m.slots[idx];
   if (!slot || window._stopGen) return;
+  slot.classList.remove('error', 'loaded');   // 清除之前的状态，让转圈显示出来
   const ratio = reservedRatio(mk, ctx.size);
   slot.innerHTML = slotSkeleton(idx, ratio, '图片 ' + (idx+1) + ' 重试中…');
   try {
@@ -530,6 +332,7 @@ async function retrySlot(mk, idx) {
     slot.innerHTML = renderSlot(idx, url, ratio);
   } catch (e) {
     slot.innerHTML = renderFail(mk, idx, e);
+    slot.classList.add('error');
   }
 }
 
@@ -554,21 +357,14 @@ async function generate() {
   let prompt = promptForGeneration();
   if (!prompt) { showErr('请填写提示词'); return; }
 
-  // 商汤/Agnes/全部：本地 server 未启动（file:// 直开且无代理，或代理指向本地但服务没起）时提前提示
-  const _proxyErr = await checkLocalProxyNeeded(needsLocalProxy());
-  if (_proxyErr) { showErr(_proxyErr); return; }
-
   // 生成即记录到提示词库（原始提示词，不含自动追加的质量词）
   addToLib(prompt);
 
-  // 参考图提示：仅 Agnes 支持图生图，其他勾选模型会忽略参考图
-  if (_refImage) {
-    const noAgnes = selectedModels().filter(m => m !== 'agnes21' && m !== 'agnes25');
-    if (noAgnes.length) {
-      showErr('⚠️ 参考图仅 Agnes 模型支持，勾选中的 ' + noAgnes.map(modelLabel).join('、') + ' 将忽略参考图，按文生图生成');
-    }
-  }
+  // 参考图仅在「单选 Agnes」时生效；其余情形（多选/非 Agnes）已在勾选切换时静默清除，这里再兜底清一次（不弹提示）
+  if (typeof pruneRefForSelection === 'function') pruneRefForSelection();
 
+  // 聊天式展示用：原始提示词（不含自动追加的质量词）
+  const displayPrompt = prompt;
   // 自动在提示词末尾（底部）补充质量词兜底
   if (!/masterpiece/i.test(prompt)) {
     prompt = prompt.replace(/[,.，。]+$/, '') + ', masterpiece, best quality, highly detailed';
@@ -578,62 +374,54 @@ async function generate() {
   const btn = document.getElementById('btnGen');
   const err = document.getElementById('err');
   const result = document.getElementById('result');
-  err.innerText = '';
-  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>生成中…';
-  window._stopGen = false;
-  _genAbort = new AbortController();
-  document.getElementById('btnStop').style.display = '';
-  document.getElementById('btnStop').disabled = false;
-  document.getElementById('btnStop').innerText = '⏹ 停止生成';
-
-  // 一次性生成多张，串行避免速率限制，先生成先展示
-  const TOTAL = Math.max(1, parseInt(document.getElementById('count').value, 10) || 1);
-  result.innerHTML = '';
-  document.getElementById('btnDlAll').style.display = 'none';   // 新一轮生成，上一轮的批量下载先收起来
 
   // 只生成勾选且已填 Key 的模型（缺 Key 的跳过，并明确提示）
+  // 必须在切换停止键之前检查：否则此处提前 return 会遗留 _genAbort，主键卡在停止态
   const allSel = selectedModels();
   const models = allSel.filter(mk => keyForModel(mk));
   const skipped = allSel.filter(mk => !keyForModel(mk));
-  if (!models.length) { showErr('勾选的模型都没有可用的 API Key：' + skipped.map(modelLabel).join('、') + '（请到「API Key」页签填写）'); btn.disabled = false; updateBtn(); return; }
+  if (!models.length) { showErr('勾选的模型都没有可用的 API Key：' + skipped.map(modelLabel).join('、') + '（请到「API Key」页签填写）'); return; }
   if (skipped.length) showErr('⚠️ 已跳过未填 Key 的模型：' + skipped.map(modelLabel).join('、'));
+
+  err.innerText = '';
+  // 圆形主键切换为停止键（方块图标，不再禁用——要点它能停）
+  btn.innerHTML = STOP_ICON;
+  btn.title = '停止生成';
+  window._stopGen = false;
+  _genAbort = new AbortController();
+
+  // 一次性生成多张，串行避免速率限制，先生成先展示
+  const TOTAL = Math.max(1, parseInt(document.getElementById('count').value, 10) || 1);
   const secs = {};
-  if (models.length > 1) {
-    const tabs = document.createElement('div');
-    tabs.className = 'model-tabs';
-    models.forEach((mk, idx) => {
-      const t = document.createElement('div');
-      t.className = 'model-tab' + (idx === 0 ? ' active' : '');
-      t.dataset.model = mk;
-        t.textContent = modelLabel(mk);
-      t.onclick = () => switchModelView(mk);
-      tabs.appendChild(t);
-    });
-    result.appendChild(tabs);
-  }
+  // 聊天式：每次生成追加一条消息（提示词 + 图片网格），保留历史不清空
+  const msg = document.createElement('div');
+  msg.className = 'chat-msg';
+  const promptWrap = document.createElement('div');
+  promptWrap.className = 'chat-prompt-wrap';
+  const promptEl = document.createElement('div');
+  promptEl.className = 'chat-prompt';
+  promptEl.textContent = displayPrompt;   // 单一文字：默认两行截断，悬停时自身变为可滚动卡片
+  promptWrap.appendChild(promptEl);
+  msg.appendChild(promptWrap);
+  const grid = document.createElement('div');
+  grid.className = 'gen-grid';
+  msg.appendChild(grid);
+  result.appendChild(msg);
+  window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });   // 页面滚到底部，显示最新消息
+  rerollLoader(); // 每次生成随机一种加载动效，本次所有格子统一
   models.forEach(mk => {
-    const sec = document.createElement('div');
-    sec.className = 'model-sec';
-    sec.dataset.model = mk;
-    if (models.length > 1) sec.style.display = (mk === models[0] ? '' : 'none');
-    const label = document.createElement('div');
-    label.className = 'model-label';
-    label.textContent = modelLabel(mk);
-    const grid = document.createElement('div');
-    grid.className = 'gen-grid';
-    sec.appendChild(label);
-    sec.appendChild(grid);
-    result.appendChild(sec);
     const ratio = reservedRatio(mk, size);
     const slots = [];
     for (let i = 0; i < TOTAL; i++) {
       const slot = document.createElement('div');
       slot.className = 'gen-slot';
+      slot.dataset.model = mk;   // lightbox 反查模型名用
+      slot.dataset.label = modelLabel(mk) + ' ' + (i+1);   // 悬停遮罩文本（用 ::after 显示，不被 innerHTML 替换清掉）
       slot.innerHTML = slotSkeleton(i, ratio, '图片 ' + (i+1) + ' 生成中…'); // 先按目标尺寸占位
       grid.appendChild(slot);
       slots.push(slot);
     }
-    secs[mk] = { sec, grid, slots };
+    secs[mk] = { slots };
   });
 
   // 记录本次上下文（供失败单张重试）
@@ -645,7 +433,7 @@ async function generate() {
   let okCount = 0;
   let failCount = 0;
 
-  // 模型之间并行（各自独立进度）；模型内部小并发——仅 Agnes 支持并发，智谱/商汤串行避免上游限流
+  // 模型之间并行（各自独立进度）；模型内部小并发——仅 Agnes 支持并发，商汤串行避免上游限流
   function modelConcurrency(mk) {
     return (mk === 'agnes21' || mk === 'agnes25') ? 2 : 1;
   }
@@ -679,6 +467,7 @@ async function generate() {
             } catch (e2) {
               if (!(e2 && e2._rateLimit)) {
                 slots[i].innerHTML = renderFail(mk, i, e2);
+                slots[i].classList.add('error');
                 failCount++;
                 return;
               }
@@ -686,6 +475,7 @@ async function generate() {
           }
           if (!done) {
             slots[i].innerHTML = renderFail(mk, i, e1);
+            slots[i].classList.add('error');
             failCount++;
             return;
           }
@@ -695,6 +485,7 @@ async function generate() {
             url = await genOne(mk, prompt, size, m.key, _genAbort.signal);
           } catch (e2) {
             slots[i].innerHTML = renderFail(mk, i, e2);
+            slots[i].classList.add('error');
             failCount++;
             return;
           }
@@ -706,72 +497,250 @@ async function generate() {
     if (window._stopGen) {
       slots.forEach(s => { if (!s.querySelector('img')) s.remove(); });
     }
-    // 该模型组完成标志：组名 tab 字体颜色（全成功绿 / 部分失败黄 / 全失败红）
-    const okSlots = slots.filter(sl => sl.querySelector('img')).length;
-    const bad = slots.length - okSlots;
-    const tabEl = document.querySelector('.model-tab[data-model="' + mk + '"]');
-    if (tabEl) tabEl.classList.add(okSlots > 0 ? (bad > 0 ? 'tab-part' : 'tab-ok') : 'tab-fail');
   }));
 
-  // 完成提示：耗时 + 成功/失败统计
-  const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
-  const done = document.createElement('div');
-  done.className = 'done-note';
-  done.textContent = window._stopGen
-    ? '⏹ 已停止 · 用时 ' + elapsed + ' 秒（成功 ' + okCount + ' / 失败 ' + failCount + '）'
-    : '✅ 完成 · 用时 ' + elapsed + ' 秒（成功 ' + okCount + ' / 失败 ' + failCount + '）';
-  result.insertBefore(done, result.firstChild);
-  // 批量下载按钮（生成按钮旁，有成功图才显示）
-  const dlAll = document.getElementById('btnDlAll');
-  dlAll.disabled = false;
-  dlAll.innerHTML = DL_ICON + '批量下载（' + okCount + ' 张）';
-  dlAll.style.display = okCount > 0 ? '' : 'none';
+  // 停止且没生成任何图片时，移除空的消息
+  if (window._stopGen && okCount === 0 && failCount === 0) {
+    msg.remove();
+  }
+
+  // 完成提示条已移除（即梦式界面，保持结果区干净）
 
   _genAbort = null;
-  btn.disabled = false; updateBtn();
-  document.getElementById('btnStop').style.display = 'none';
+  btn.disabled = false; updateBtn();   // 主键恢复为发送箭头
 }
 
 function stopGen() {
   window._stopGen = true;
   if (_genAbort) { try { _genAbort.abort(); } catch (e) {} }
-  const sb = document.getElementById('btnStop');
-  sb.disabled = true; sb.innerText = '正在停止…';
+  const sb = document.getElementById('btnGen');
+  sb.disabled = true; sb.title = '正在停止…';   // 停止中：禁用防重复点击，generate() 收尾时恢复
 }
 
-// ---------- 参考图（图生图，仅 Agnes 支持） ----------
+// ---------- 参考图（Agnes 图生图，文生图/图生图通用；文生图最多一张） ----------
+// 即梦式：点输入框左下角「＋」选择，或直接把图片拖进大输入框；选中后在左侧相册列以拍立得卡片显示
 let _refImage = null; // dataURL
-const refDropzone = document.getElementById('refDropzone');
 const refFileInput = document.getElementById('refFile');
-refFileInput.addEventListener('change', () => { if (refFileInput.files[0]) setRefImage(refFileInput.files[0]); });
-['dragover','dragenter'].forEach(ev => refDropzone.addEventListener(ev, e => { e.preventDefault(); refDropzone.classList.add('dragover'); }));
-['dragleave','drop'].forEach(ev => refDropzone.addEventListener(ev, e => { e.preventDefault(); refDropzone.classList.remove('dragover'); }));
-refDropzone.addEventListener('drop', e => {
-  const f = e.dataTransfer.files[0];
-  if (f && f.type.startsWith('image/')) setRefImage(f);
-});
-async function setRefImage(file) {
-  try {
-    _refImage = await compressImage(file, 1024, 0.9);
-    document.getElementById('refPlaceholder').style.display = 'none';
-    document.getElementById('refPreviewRow').style.display = 'flex';
-    document.getElementById('refPreview').src = _refImage;
-    document.getElementById('refName').textContent = file.name;
-  } catch (e) {
-    alert('参考图读取失败：' + (e && e.message ? e.message : e));
-  }
+refFileInput.addEventListener('change', () => { if (refFileInput.files.length) addRefImages(refFileInput.files, 1); });   // 兜底：遗留单选框，正常走 refFile2 的卡片式添加
+const composerEl = document.getElementById('composer');
+if (composerEl) {
+  ['dragover','dragenter'].forEach(ev => composerEl.addEventListener(ev, e => { e.preventDefault(); composerEl.classList.add('dragover'); }));
+  ['dragleave','drop'].forEach(ev => composerEl.addEventListener(ev, e => { e.preventDefault(); composerEl.classList.remove('dragover'); }));
+  composerEl.addEventListener('drop', e => {
+    const files = e.dataTransfer.files;
+    if (!files.length) return;
+    if (typeof _genMode !== 'undefined' && _genMode === 'i2i') {
+      addRefImages(files);   // 图生图：多图
+    } else {
+      addRefImages(files, 1);   // 文生图：图生图式添加，但最多一张
+    }
+  });
+}
+// 文生图：相册里唯一的参考图同步到 _refImage（Agnes 图生图生成用）；图生图模式不占用 _refImage
+function syncRefImageFromAlbum() {
+  if (typeof _genMode !== 'undefined' && _genMode === 'i2i') return;
+  _refImage = refImages.length ? refImages[0].url : null;
 }
 function clearRefImage(ev) {
   if (ev) ev.stopPropagation();
-  _refImage = null;
-  document.getElementById('refPlaceholder').style.display = '';
-  document.getElementById('refPreviewRow').style.display = 'none';
   refFileInput.value = '';
+  if (typeof _genMode !== 'undefined' && _genMode !== 'i2i') clearRefImages();   // 文生图：参考图存于相册，一并清空（内部同步 _refImage=null）
+  else _refImage = null;
 }
+// 参考图只在「单选 Agnes / 单选 Fibo」时生效；勾为多选或选了其它模型时静默清除（按用户要求：移除且不提示）
+function pruneRefForSelection() {
+  if (!_refImage) return;
+  const sels = selectedModels();
+  const singleRef = sels.length === 1 && (sels[0] === 'agnes21' || sels[0] === 'agnes25' || sels[0] === 'msFibo');
+  if (!singleRef) clearRefImage();
+}
+
+// ---------- 图生图：参考图相册堆叠（即梦式：拍立得卡片随机微斜、悬浮展开、查看全部） ----------
+const refImages = []; // { url, rotate }
+let refExpandTimer = null;
+
+// 相册列显示：图生图始终显示；文生图与图生图一致——模型支持参考图时就有卡片添加位（最多一张）
+function syncRefColVisibility() {
+  const refCol = document.getElementById('refCol');
+  if (!refCol) return;
+  const i2i = typeof _genMode !== 'undefined' && _genMode === 'i2i';
+  const ok = i2i || refImages.length > 0 || (typeof refImageSupported === 'function' && refImageSupported());
+  refCol.style.display = ok ? '' : 'none';
+}
+
+// 文生图最多一张参考图：从图生图切回文生图时，多余的裁掉
+function capRefImagesForMode() {
+  if (typeof _genMode === 'undefined' || _genMode === 'i2i') return;
+  if (refImages.length > 1) {
+    refImages.length = 1;
+    syncRefImageFromAlbum();
+    renderRefThumbs();
+  }
+}
+const refFileInput2 = document.getElementById('refFile2');
+if (refFileInput2) {
+  refFileInput2.addEventListener('change', () => {
+    const max = (typeof _genMode !== 'undefined' && _genMode !== 'i2i') ? 1 : undefined;   // 文生图：最多一张
+    if (refFileInput2.files.length) addRefImages(refFileInput2.files, max);
+    refFileInput2.value = '';
+  });
+}
+function triggerRefAdd() {
+  // 文生图/图生图统一走图生图式卡片添加（同一个多选框）；文生图的上限 1 张在 addRefImages 里裁掉
+  const inp = document.getElementById('refFile2');
+  if (inp) inp.click();
+}
+async function addRefImages(files, max) {
+  let list = Array.from(files).filter(f => f.type.startsWith('image/'));
+  if (!list.length) return;
+  if (max) {   // 文生图：上限 1 张，达到上限时用新图替换
+    if (refImages.length >= max) refImages.length = 0;
+    list = list.slice(0, max - refImages.length);
+  }
+  for (const f of list) {
+    try {
+      const url = await compressImage(f, 1024, 0.9);
+      refImages.push({ url: url, rotate: (Math.random() * 6 - 3).toFixed(1) + 'deg' });
+    } catch (e) { /* 跳过 */ }
+  }
+  syncRefImageFromAlbum();
+  if (typeof pruneRefForSelection === 'function') pruneRefForSelection();   // 非「单选 Agnes」时静默移除（文生图参考图只对单选 Agnes 生效）
+  renderRefThumbs();
+  if (typeof updateBtn === 'function') updateBtn();   // 加图后刷新生成键可用状态
+}
+function removeRefImage(i) {
+  refImages.splice(i, 1);
+  syncRefImageFromAlbum();
+  renderRefThumbs();
+  if (typeof updateBtn === 'function') updateBtn();
+}
+function clearRefImages() {
+  refImages.length = 0;
+  syncRefImageFromAlbum();
+  toggleRefView(false);
+  renderRefThumbs();
+  if (typeof updateBtn === 'function') updateBtn();
+}
+function toggleRefView(show) {
+  const main = document.getElementById('composerMain');
+  const view = document.getElementById('refViewExpanded');
+  if (main) main.hidden = show;      // 展开时隐藏 composerMain（堆叠+输入框）
+  if (view) view.hidden = !show;     // 展开时显示网格视图
+}
+function renderRefGrid() {
+  const body = document.getElementById('refGridBody');
+  if (!body) return;
+  let html = refImages.map(function (item, index) {
+    return '<div class="ref-view-item"><img src="' + item.url + '" alt="参考图 ' + (index + 1) + '"><button type="button" class="delete-btn" aria-label="移除" onclick="removeRefImage(' + index + ')">✕</button></div>';
+  }).join('');
+  html += '<div class="ref-view-add" role="button" tabindex="0" aria-label="添加参考图" onclick="triggerRefAdd()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();triggerRefAdd();}"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></div>';
+  body.innerHTML = html;
+}
+function renderRefThumbs() {
+  clearTimeout(refExpandTimer);
+  refExpandTimer = null;
+  syncRefColVisibility();   // 文生图加参考图后也要显示相册列
+  const box = document.getElementById('refThumbs');
+  if (!box) return;
+  box.innerHTML = '';
+  renderRefGrid();
+
+  const count = refImages.length;
+  if (count === 0) {
+    const ph = document.createElement('div');
+    ph.className = 'ref-empty';
+    ph.setAttribute('role', 'button');
+    ph.setAttribute('tabindex', '0');
+    ph.setAttribute('aria-label', '添加参考图');
+    ph.onclick = triggerRefAdd;
+    ph.onkeydown = function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); triggerRefAdd(); }
+    };
+    ph.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>';
+    box.appendChild(ph);
+    return;
+  }
+
+  const MAX_STACK_DEPTH = 3;
+  const stack = document.createElement('div');
+  stack.className = 'album-stack' + (count > 2 ? ' has-overflow' : '');
+  stack.id = 'albumStack';
+  stack.style.setProperty('--count', count);
+
+  refImages.forEach(function (item, index) {
+    const shift = Math.min(count - 1 - index, MAX_STACK_DEPTH);
+    const isReplaced = (count > 2 && index === 1);
+
+    const d = document.createElement('div');
+    d.className = 'photo-item' + (isReplaced ? ' is-replaced' : '');
+    d.style.setProperty('--shift', shift);
+    d.style.setProperty('--i', index);
+    d.style.setProperty('--r', item.rotate);
+
+    const img = document.createElement('img');
+    img.src = item.url;
+    img.alt = '参考图 ' + (index + 1);
+    img.decoding = 'async';
+    d.appendChild(img);
+
+    if (isReplaced) {
+      const ec = document.createElement('div');
+      ec.className = 'expand-card';
+      ec.setAttribute('role', 'button');
+      ec.setAttribute('tabindex', '0');
+      ec.setAttribute('aria-label', '查看全部参考图');
+      ec.onclick = function (ev) { ev.stopPropagation(); toggleRefView(true); };
+      ec.onkeydown = function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); toggleRefView(true); }
+      };
+      const tp = document.createElement('div');
+      tp.className = 'tooltip';
+      tp.textContent = '查看全部';
+      ec.appendChild(tp);
+      ec.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>');
+      d.appendChild(ec);
+    } else {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'delete-btn';
+      del.setAttribute('aria-label', '移除参考图');
+      del.textContent = '✕';
+      del.onclick = function (ev) { ev.stopPropagation(); removeRefImage(index); };
+      d.appendChild(del);
+    }
+
+    stack.appendChild(d);
+  });
+
+  const addBtn = document.createElement('button');
+  addBtn.type = 'button';
+  addBtn.className = 'add-btn';
+  addBtn.setAttribute('aria-label', '继续添加参考图');
+  addBtn.onclick = function (ev) { ev.stopPropagation(); triggerRefAdd(); };
+  addBtn.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>');
+  stack.appendChild(addBtn);
+
+  box.appendChild(stack);
+
+  // 防误触：渲染后短暂禁用交互，避免布局抖动时误触发悬浮展开
+  stack.style.pointerEvents = 'none';
+  refExpandTimer = setTimeout(function () {
+    const el = document.getElementById('albumStack');
+    if (!el || el !== stack) return;
+    el.style.pointerEvents = 'auto';
+    el.onmouseenter = function () { el.classList.add('is-expanded'); };
+    el.onmouseleave = function () { el.classList.remove('is-expanded'); };
+    refExpandTimer = null;
+  }, 350);
+}
+renderRefThumbs();
 
 function imgLoaded(img) {
   const wrap = img.parentElement;
-  if (wrap && wrap.classList.contains('img-wrap')) wrap.classList.add('loaded');
+  if (wrap && wrap.classList.contains('img-wrap')) {
+    const slot = wrap.parentElement;
+    if (slot && slot.classList.contains('gen-slot')) slot.classList.add('loaded');
+  }
 }
 
 function imgFailed(img) {
@@ -781,34 +750,40 @@ function imgFailed(img) {
     img.setAttribute('src', img.dataset.full);
     return;
   }
-  if (wrap && wrap.classList.contains('img-wrap')) wrap.classList.add('failed');
+  if (wrap && wrap.classList.contains('img-wrap')) {
+    const slot = wrap.parentElement;
+    if (slot && slot.classList.contains('gen-slot')) slot.classList.add('error');
+  }
 }
 
-// ---------- 提示词库（历史 + 收藏） ----------
+// ---------- 提示词库（历史记录） ----------
 const LIB_KEY = 'prompt_lib';
 function loadLib() {
   try { return JSON.parse(localStorage.getItem(LIB_KEY) || '[]'); } catch (e) { return []; }
 }
 function saveLib(arr) {
-  try { localStorage.setItem(LIB_KEY, JSON.stringify(arr.slice(0, 100))); } catch (e) {}
+  // 最多保留 10 条（最新的在前）
+  const result = arr.slice(0, 10);
+  try { localStorage.setItem(LIB_KEY, JSON.stringify(result)); } catch (e) {}
 }
 function addToLib(text) {
   const t = (text || '').trim();
   if (!t) return;
-  // 记录：原始提示词 + 原始语言 + 中文版。列表统一显示中文；点选时填入原始提示词
-  const main = _promptMainLang;
-  const srcLang = isZhText(t) ? 'zh' : 'en';                              // 按内容判断原始语言（不管在哪个框输入）
-  const zhTxt = promptTextOf(main === 'zh' ? 'en' : 'zh');                // 另一栏 = 翻译结果
-  const zh = srcLang === 'zh' ? t : (isZhText(zhTxt) ? zhTxt : '');       // 中文版（为空则显示时再补翻译）
+  // 记录：原始提示词 + 原始语言 + 中文版（中文原文即中文版；英文原文保持英文显示）
+  const srcLang = isZhText(t) ? 'zh' : 'en';
+  const zh = srcLang === 'zh' ? t : '';
   let arr = loadLib().filter(x => x.text !== t);
-  arr.unshift({ text: t, lang: srcLang, zh: zh, star: false });
+  arr.unshift({ text: t, lang: srcLang, zh: zh });
   saveLib(arr);
   updateLibCount();
 }
-function toggleLib() {
-  const list = document.getElementById('libList');
-  list.style.display = list.style.display === 'none' ? '' : 'none';
+// 提示词库弹窗（输入框左下角「提示词库」按钮打开，与模型/生成设置弹层同款下拉）
+function openPromptLib() {
   renderLib();
+  openDrop(document.getElementById('promptLib'), document.getElementById('btnPromptLib'));
+}
+function closePromptLib() {
+  closeDrop(document.getElementById('promptLib'));
 }
 function renderLib() {
   const list = document.getElementById('libList');
@@ -819,7 +794,6 @@ function renderLib() {
     const row = document.createElement('div');
     row.className = 'lib-item';
     row.innerHTML =
-      '<span class="lib-star' + (item.star ? ' on' : '') + '" onclick="toggleStar(' + idx + ')" title="收藏">' + (item.star ? '★' : '☆') + '</span>' +
       '<span class="lib-text" title="' + (item.zh || item.text).replace(/"/g,'&quot;').replace(/</g,'&lt;') + '（点击填入提示词）" onclick="usePrompt(' + idx + ')">' + (item.zh || item.text).replace(/</g,'&lt;') + '</span>' +
       '<span class="lib-del" onclick="removeFromLib(' + idx + ')">✕</span>';
     list.appendChild(row);
@@ -828,27 +802,18 @@ function renderLib() {
   arr.forEach(function (item, idx) { if (!(item.zh && isZhText(item.zh))) libEnsureZh(idx, item); });
 }
 function updateLibCount() {
-  const c = document.getElementById('libCount');
-  if (c) c.textContent = loadLib().length;
-}
-function toggleStar(idx) {
-  const arr = loadLib();
-  arr[idx].star = !arr[idx].star;
-  saveLib(arr);
-  renderLib();
+  const n = loadLib().length;
+  const p = document.getElementById('libPickCount');
+  if (p) p.textContent = n ? '共 ' + n + ' 条' : '';
 }
 function usePrompt(idx) {
   const arr = loadLib();
-  const t = arr[idx].text;          // 原始提示词（中文或英文原文）
-  setPromptText('zh', t);           // 填入「提示词」框
-  setPromptText('en', '');
-  _promptMainLang = 'zh';
-  switchPromptLang('zh');           // 停在「提示词」标签，不切到「翻译结果」
+  const t = arr[idx].text;          // 原始提示词
+  const ta = document.getElementById('prompt');
+  if (ta) { ta.value = t; ta.focus(); }
   updatePromptCount();
-  autoTranslate('zh');              // 自动识别方向，把另一栏翻译出来
-  // 选择后收起提示词库
-  const list = document.getElementById('libList');
-  if (list) list.style.display = 'none';
+  updateBtn();
+  closePromptLib();                 // 选择后收起提示词库弹窗
 }
 function removeFromLib(idx) {
   const arr = loadLib();
@@ -861,36 +826,15 @@ function clearLib() {
   saveLib([]);
   renderLib();
 }
-// 库翻译专用实例（与提示词框的 _promptTransCache 互不干扰，也不写提示词状态栏）
-let _libTrans = null;
-async function libTranslator(srcCode, dstCode) {
-  srcCode = await resolveLangCode(srcCode);
-  dstCode = await resolveLangCode(dstCode);
-  const key = srcCode + '\u0001' + dstCode;
-  if (_libTrans && _libTrans.key === key) return _libTrans.t;
-  const t = await window.Translator.create({ sourceLanguage: srcCode, targetLanguage: dstCode, monitor: function () {} });
-  _libTrans = { key: key, t: t };
-  return t;
-}
-// 补/修中文版：中文记录直接用原文；英文记录用本地翻译翻成中文（同时修掉把英文误存进 zh 的历史记录）
-async function libEnsureZh(idx, item) {
+// 补/修中文版：仅中文记录把原文补为中文版（英文记录保持英文显示，不再本地翻译）
+function libEnsureZh(idx, item) {
   if (item.zh && isZhText(item.zh)) return;   // 已有有效中文版
   const t = (item.text || '').trim();
-  if (!t) return;
-  let out = '';
-  if (isZhText(t)) {
-    out = t;
-  } else if (hasLocalTranslator()) {
-    try {
-      const tr = await libTranslator('en', 'zh');
-      out = String(await tr.translate(t) || '').trim();
-    } catch (e) { out = ''; }
-  }
-  if (!out) return;   // 没有可用中文版：保持原文显示
+  if (!t || !isZhText(t)) return;
   const cur = loadLib();
   const hit = cur.find(x => x.text === t && !(x.zh && isZhText(x.zh)));
-  if (hit) { hit.zh = out; saveLib(cur); }
+  if (hit) { hit.zh = t; saveLib(cur); }
   const rows = document.getElementById('libList').querySelectorAll('.lib-text');
-  if (rows[idx] && rows[idx].textContent === t) rows[idx].textContent = out;
+  if (rows[idx] && rows[idx].textContent === t) rows[idx].textContent = t;
 }
 updateLibCount();
