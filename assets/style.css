@@ -323,15 +323,6 @@
   #countPills .pill.active, #descPills .pill.active { background:var(--card); color:var(--text); font-weight:600; box-shadow:0 2px 6px rgba(15,23,42,.10); }
   /* 反推模型：仅 4 个选项，收窄卡片使单段宽度与数量弹层的单段接近，避免铺满 520px 显得过大 */
   #descModelPicker .picker-card { width:min(280px, 92vw); }
-  .wh-row { display:flex; align-items:center; gap:8px; background:var(--bg); border-radius:12px; padding:10px 12px; transition:opacity .15s ease; }
-  .wh-row.disabled { opacity:.45; pointer-events:none; }
-  .wh-box { flex:1; min-width:0; display:flex; align-items:center; gap:6px; background:var(--card); border:1px solid var(--border); border-radius:8px; padding:7px 10px; }
-  .wh-box > span { font-size:12px; color:var(--muted); flex:none; }
-  .wh-box input { width:100%; min-width:0; border:none; outline:none; background:transparent; font-size:13px; color:var(--text); text-align:right; font-family:inherit; -moz-appearance:textfield; appearance:textfield; }
-  .wh-box input::-webkit-outer-spin-button, .wh-box input::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
-  .wh-swap { flex:none; border:none; background:transparent; color:var(--muted); font-size:15px; line-height:1; cursor:pointer; padding:4px 2px; }
-  .wh-swap:hover { color:var(--text); }
-  .wh-unit { flex:none; font-size:12px; color:var(--muted); }
   /* 生成设置摘要按钮（生成按钮前，次级样式） */
   .btn-settings { background:color-mix(in srgb, var(--card) 60%, transparent); border:1px solid var(--border); color:var(--muted); font-weight:500; }
   .btn-settings:hover { opacity:1; border-color:var(--accent); color:var(--accent); }

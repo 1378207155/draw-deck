@@ -1,5 +1,5 @@
 const API_SENSE = "https://token.sensenova.cn";
-const MODEL_SENSE = "sensenova-u1.5-lite";
+const MODEL_SENSE = "sensenova-u1.6-lite";
 const MODEL_AGNES_21 = "agnes-image-2.1-flash";
 const MODEL_AGNES_25 = "agnes-image-2.5-flash";
 const API_AGNES = "https://api.agnes-ai.cn";
@@ -256,10 +256,10 @@ function updatePickSummary() {
   const c = document.getElementById('pickCount');
   if (c) c.textContent = '已选 ' + n + ' 个模型 · ' + modeTxt;
 }
-// 当前勾选的模型是否支持参考图（目前只有 Agnes 支持；「全部」或含非 Agnes 时不支持）
+// 当前勾选的模型是否支持参考图（Agnes / 商汤 / Fibo 支持；「全部」或含不支持的模型时不支持）
 function refImageSupported() {
   const sels = selectedModels();
-  return sels.length > 0 && sels.every(m => m === 'agnes21' || m === 'agnes25' || m === 'msFibo');
+  return sels.length > 0 && sels.every(m => m === 'agnes21' || m === 'agnes25' || m === 'msFibo' || m === 'sensenova');
 }
 
 function toggleKeyUI() {
@@ -273,15 +273,13 @@ function toggleKeyUI() {
 // 数组第一项 = 该模型默认尺寸；值为 null = 模型输出尺寸固定，不参与多选时的尺寸交集。
 const SIZE_FIXED_CF_FLUX = '1024x1024';
 const MODEL_SIZES = {
-  // 商汤日日新 U1.5 Lite：官方 API 规则为「边长 512–4096、均为 32 的倍数、最大 3:1」，官方 SDK 另有一套
-  // 预设桶（最宽 16:9、最高 9:21，比新闻页更紧且两处口径冲突）。这里直接采用官方 SDK 的桶值，最稳。
-  // 来源：sensetime 官网参数说明 + OpenSenseNova/SenseNova-Skills 的 SDK 桶表
-  sensenova: ['2048x2048', '1344x1344', '1792x992', '864x2048', '2752x1536', '1344x3136', '4096x4096', '4096x2304'],
-  // Agnes 2.1（wiki.agnes-ai.com「agnes-image-21-flash」）：下面是官方原生档位（1K/2K），
-  // 非原生精确尺寸会被自动归一到最接近的档位+宽高比（例如 1440x720 会落到 1312x736），故不再提供
-  agnes21:   ['1024x1024', '1152x864', '864x1152', '1312x736', '736x1312', '1248x832', '832x1248', '1024x768', '768x1024', '2048x2048', '2304x1728', '1728x2304', '2624x1472', '1472x2624'],
-  // Agnes 2.5（agnes-image-2.5-flash）：同族档位，沿用 2.1 的原生尺寸表
-  agnes25:   ['1024x1024', '1152x864', '864x1152', '1312x736', '736x1312', '1248x832', '832x1248', '1024x768', '768x1024', '2048x2048', '2304x1728', '1728x2304', '2624x1472', '1472x2624'],
+  // 商汤日日新 U1.6 Lite：官方规则「W/H 为 32 的倍数、512–4096、比例 ≤ 3:1」，支持 2K/4K 常量或精确 WxH。
+  // 下列为 8 比例 × 1K/2K/3K/4K 的合法档位（16:9·9:16·2:3·3:2 的 2K 采用官方建议值），全部满足上述约束
+  sensenova: ['1024x1024', '2048x2048', '3072x3072', '4096x4096', '768x1024', '1536x2048', '2304x3072', '3072x4096', '1024x768', '2048x1536', '3072x2304', '4096x3072', '1024x576', '2720x1536', '3072x1728', '4096x2304', '576x1024', '1536x2720', '1728x3072', '2304x4096', '672x1024', '1664x2496', '2048x3072', '2720x4096', '1024x672', '2496x1664', '3072x2048', '4096x2720', '2048x864', '3072x1312', '4096x1760'],
+  // Agnes 2.1 / 2.5（官方文档 agnes-image-2.x-flash「尺寸与宽高比」；2.5 与 2.1 支持尺寸一致）
+  // 档位 1K/2K/3K/4K × 比例 1:1·3:4·4:3·16:9·9:16·2:3·3:2·21:9；"1024x768" 等精确尺寸会被标准化，故不再提供
+  agnes21:   ['1024x1024', '2048x2048', '3072x3072', '4096x4096', '864x1152', '1728x2304', '2592x3456', '3456x4608', '1152x864', '2304x1728', '3456x2592', '4608x3456', '1312x736', '2624x1472', '3936x2208', '5248x2944', '736x1312', '1472x2624', '2208x3936', '2944x5248', '832x1248', '1664x2496', '2496x3744', '3328x4992', '1248x832', '2496x1664', '3744x2496', '4992x3328', '1568x672', '3136x1344', '4704x2016', '6272x2688'],
+  agnes25:   ['1024x1024', '2048x2048', '3072x3072', '4096x4096', '864x1152', '1728x2304', '2592x3456', '3456x4608', '1152x864', '2304x1728', '3456x2592', '4608x3456', '1312x736', '2624x1472', '3936x2208', '5248x2944', '736x1312', '1472x2624', '2208x3936', '2944x5248', '832x1248', '1664x2496', '2496x3744', '3328x4992', '1248x832', '2496x1664', '3744x2496', '4992x3328', '1568x672', '3136x1344', '4704x2016', '6272x2688'],
   // 魔搭 Z-Image-Turbo（github.com/Tongyi-MAI/Z-Image README「Recommended Parameters」）：
   // 官方推荐 512×512 ~ 2048×2048（按总像素面积计，任意宽高比）
   msZimg:    ['1024x1024', '1280x720', '720x1280', '1344x768', '768x1344', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048'],
@@ -328,22 +326,23 @@ if (sizeSelEl) sizeSelEl.addEventListener('change', function () { _sizeUserPicke
 // 隐藏的 #size 下拉仍是生成的取值来源；这里由「比例+分辨率」推导具体尺寸，
 // 并吸附到勾选模型支持的最接近档位（保证发给上游的值一定合法）
 const SIZE_RATIOS = [
-  { id: 'auto', label: '智能' },
-  { id: '1:1', label: '1:1' },
-  { id: '3:4', label: '3:4' },
-  { id: '16:9', label: '16:9' },
-  { id: '4:3', label: '4:3' },
-  { id: '9:16', label: '9:16' },
-  { id: '2:3', label: '2:3' },
-  { id: '3:2', label: '3:2' },
-  { id: '21:9', label: '21:9' }
+  { id: 'auto', label: '智能', base: 0 },
+  { id: '1:1', label: '1:1', base: 1024 },
+  { id: '3:4', label: '3:4', base: 1152 },
+  { id: '16:9', label: '16:9', base: 1312 },
+  { id: '4:3', label: '4:3', base: 1152 },
+  { id: '9:16', label: '9:16', base: 1312 },
+  { id: '2:3', label: '2:3', base: 1248 },
+  { id: '3:2', label: '3:2', base: 1248 },
+  { id: '21:9', label: '21:9', base: 1568 }
 ];
 const SIZE_RES = [
-  { id: '1.5K', label: '1.5K', edge: 1536 },
-  { id: '2K', label: '2K', edge: 2048 },
-  { id: 'custom', label: '自定义', edge: 0 }
+  { id: '1K', label: '1K', mul: 1 },
+  { id: '2K', label: '2K', mul: 2 },
+  { id: '3K', label: '3K', mul: 3 },
+  { id: '4K', label: '4K', mul: 4 }
 ];
-let sizeMode = { ratio: 'auto', res: '1.5K', cw: 1536, ch: 1536 };
+let sizeMode = { ratio: 'auto', res: '2K', cw: 1536, ch: 1536 };
 let _sizeModelNote = '';
 
 function clampSizeV(v) {
@@ -377,26 +376,21 @@ function targetSizeFor(mode) {
   const list = currentSizeList();
   if (!list.length) return '';
   if (mode.ratio === 'auto') return list[0];
-  if (mode.res === 'custom') {
-    const w = clampSizeV(mode.cw), h = clampSizeV(mode.ch);
-    const exact = list.find(function (v) { return v === w + 'x' + h; });
-    if (exact) return exact;
-    return nearestSize(list, w + 'x' + h);
-  }
   const p = String(mode.ratio).split(':');
   const rw = +p[0] || 1, rh = +p[1] || 1;
-  const edge = (SIZE_RES.find(function (r) { return r.id === mode.res; }) || SIZE_RES[0]).edge;
+  const ratioDef = SIZE_RATIOS.find(function (r) { return r.id === mode.ratio; });
+  const resDef = SIZE_RES.find(function (r) { return r.id === mode.res; });
+  const edge = ((ratioDef && ratioDef.base) || 1024) * ((resDef && resDef.mul) || 2);
   const tw = rw >= rh ? edge : Math.round(edge * rw / rh);
   const th = rw >= rh ? Math.round(edge * rh / rw) : edge;
   return nearestSize(list, tw + 'x' + th);
 }
 // 旧版 size_sel 迁移：反查最接近的「比例+分辨率」组合
 function bestPairFor(size) {
-  let best = { ratio: 'auto', res: '1.5K', cw: 1536, ch: 1536 }, bd = Infinity;
+  let best = { ratio: 'auto', res: '2K', cw: 1536, ch: 1536 }, bd = Infinity;
   for (const r of SIZE_RATIOS) {
     if (r.id === 'auto') continue;
     for (const res of SIZE_RES) {
-      if (res.id === 'custom') continue;
       const t = targetSizeFor({ ratio: r.id, res: res.id, cw: 1536, ch: 1536 });
       if (!t) continue;
       const d = sizeDist(t, size);
@@ -405,34 +399,10 @@ function bestPairFor(size) {
   }
   return best;
 }
-function syncWhRow() {
-  const whRow = document.getElementById('whRow');
-  const wIn = document.getElementById('sizeW');
-  const hIn = document.getElementById('sizeH');
-  const sel = document.getElementById('size');
-  if (!whRow || !wIn || !hIn || !sel) return;
-  const custom = sizeMode.res === 'custom';
-  if (custom) {
-    if (document.activeElement !== wIn) wIn.value = sizeMode.cw;   // 聚焦输入中时不打断用户
-    if (document.activeElement !== hIn) hIn.value = sizeMode.ch;
-  } else {
-    const p = String(sel.value || '').split('x');
-    wIn.value = p[0] || '';
-    hIn.value = p[1] || '';
-  }
-  whRow.classList.toggle('disabled', !custom);
-  wIn.disabled = !custom;
-  hIn.disabled = !custom;
-}
 function updateSizeHint() {
   const hint = document.getElementById('sizeHint');
-  const sel = document.getElementById('size');
   if (!hint) return;
-  let msg = _sizeModelNote;
-  if (!msg && sizeMode.res === 'custom' && sel && sel.value) {
-    const w = clampSizeV(sizeMode.cw), h = clampSizeV(sizeMode.ch);
-    if (sel.value !== w + 'x' + h) msg = '将采用最接近的支持尺寸：' + sizeLabel(sel.value);
-  }
+  const msg = _sizeModelNote;
   hint.textContent = msg;
   hint.style.display = msg ? '' : 'none';
 }
@@ -471,7 +441,6 @@ function renderSizeMode() {
       applySizeMode();
     });
   });
-  syncWhRow();
 }
 function applySizeMode() {
   const sel = document.getElementById('size');
@@ -486,35 +455,6 @@ function applySizeMode() {
   updateSizeSummary();   // 工具条「生成设置 WxH · N」摘要同步刷新
 }
 function saveSizeMode() { _ssSetJson('size_mode', sizeMode); }
-
-// W/H 输入 + 交换（仅「自定义」分辨率下可编辑）
-(function () {
-  const wIn = document.getElementById('sizeW');
-  const hIn = document.getElementById('sizeH');
-  const swap = document.getElementById('whSwap');
-  if (!wIn || !hIn) return;
-  function onWhInput() {
-    const w = parseInt(wIn.value, 10), h = parseInt(hIn.value, 10);
-    if (!isNaN(w)) sizeMode.cw = w;
-    if (!isNaN(h)) sizeMode.ch = h;
-    if (sizeMode.res === 'custom') applySizeMode();
-  }
-  function onWhChange() {
-    let w = parseInt(wIn.value, 10), h = parseInt(hIn.value, 10);
-    if (!isNaN(w)) { w = Math.min(4096, Math.max(256, w)); sizeMode.cw = w; wIn.value = w; }
-    if (!isNaN(h)) { h = Math.min(4096, Math.max(256, h)); sizeMode.ch = h; hIn.value = h; }
-    if (sizeMode.res === 'custom') applySizeMode();
-  }
-  wIn.addEventListener('input', onWhInput);
-  hIn.addEventListener('input', onWhInput);
-  wIn.addEventListener('change', onWhChange);
-  hIn.addEventListener('change', onWhChange);
-  if (swap) swap.addEventListener('click', function () {
-    const t = sizeMode.cw; sizeMode.cw = sizeMode.ch; sizeMode.ch = t;
-    wIn.value = sizeMode.cw; hIn.value = sizeMode.ch;
-    if (sizeMode.res === 'custom') applySizeMode();
-  });
-})();
 
 // 数量胶囊（1–8）：点击设置隐藏数字输入的值并触发 input（等价于手动输入）
 const countInputEl = document.getElementById('count');

@@ -84,6 +84,35 @@ function updatePromptCount() {
 }
 updatePromptCount();
 
+// Agnes：档位式 size（1K/2K/3K/4K）+ ratio 请求；精确 WxH 写法有 4096 边长上限，3K/4K 会超限被拒
+function agnesSizeFor(wxh) {
+  try {
+    if (typeof sizeMode !== 'undefined' && sizeMode && sizeMode.res && sizeMode.ratio && sizeMode.ratio !== 'auto') {
+      return { size: sizeMode.res, ratio: sizeMode.ratio };
+    }
+  } catch (e) {}
+  return { size: wxh, ratio: '' };
+}
+
+// 商汤参考图只支持 png/jpeg（webp 等会 400）：已是 png/jpeg 直接用，否则 canvas 转成 PNG dataURL
+function toPngDataUrl(dataUrl) {
+  return new Promise(function (resolve, reject) {
+    if (!dataUrl) return resolve(dataUrl);
+    if (/^data:image\/(png|jpe?g);/i.test(dataUrl)) return resolve(dataUrl);
+    const img = new Image();
+    img.onload = function () {
+      try {
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth || img.width; c.height = img.naturalHeight || img.height;
+        c.getContext('2d').drawImage(img, 0, 0);
+        resolve(c.toDataURL('image/png'));
+      } catch (e) { reject(e); }
+    };
+    img.onerror = function () { reject(new Error('参考图加载失败，无法转换格式')); };
+    img.src = dataUrl;
+  });
+}
+
 async function genOne(modelKey, prompt, size, k, signal) {
   const sense = modelKey === 'sensenova';
   const agnes = modelKey === 'agnes21' || modelKey === 'agnes25';
@@ -208,6 +237,8 @@ async function genOne(modelKey, prompt, size, k, signal) {
     modelName = MODEL_SENSE;
     endpoint = baseUrl + '/v1/images/generations';
     body = { model: modelName, prompt, size, watermark: false, prompt_extend: true, response_format: 'url' };
+    // 参考图（图生图）：images 对象数组，每项含 image_url，第 1 张为主编辑图（最多 5 张）；商汤只认 png/jpeg，先转 PNG
+    if (_refImage && !isAll()) body.images = [{ image_url: await toPngDataUrl(_refImage) }];
   } else {   // agnes
     modelName = modelKey === 'agnes25' ? MODEL_AGNES_25 : MODEL_AGNES_21;
     // 直连上游走 /v1/，走同源转发走 /agnes/v1/（Functions 去掉 /agnes 前缀）
@@ -215,7 +246,9 @@ async function genOne(modelKey, prompt, size, k, signal) {
     // Agnes 文档要求 response_format 放在 extra_body 内部
     // 超长时只在 Agnes 请求内截断（不影响其他模型）
     prompt = truncatePrompt(prompt, PROMPT_MAX_AGNES);   // Agnes 上限 9000
-    body = { model: modelName, prompt, size, extra_body: { response_format: 'url' } };
+    const ag = agnesSizeFor(size);
+    body = { model: modelName, prompt, size: ag.size, extra_body: { response_format: 'url' } };
+    if (ag.ratio) body.ratio = ag.ratio;
     // 参考图（图生图/多图合成，Agnes 2.0 支持）——仅单模型模式生效，全部模式不传参考图
     if (_refImage && !isAll()) body.extra_body.image = [_refImage];
   }
@@ -547,11 +580,11 @@ function clearRefImage(ev) {
   if (typeof _genMode !== 'undefined' && _genMode !== 'i2i') clearRefImages();   // 文生图：参考图存于相册，一并清空（内部同步 _refImage=null）
   else _refImage = null;
 }
-// 参考图只在「单选 Agnes / 单选 Fibo」时生效；勾为多选或选了其它模型时静默清除（按用户要求：移除且不提示）
+// 参考图只在「单选 Agnes / 商汤 / Fibo」时生效；勾为多选或选了其它模型时静默清除（按用户要求：移除且不提示）
 function pruneRefForSelection() {
   if (!_refImage) return;
   const sels = selectedModels();
-  const singleRef = sels.length === 1 && (sels[0] === 'agnes21' || sels[0] === 'agnes25' || sels[0] === 'msFibo');
+  const singleRef = sels.length === 1 && (sels[0] === 'agnes21' || sels[0] === 'agnes25' || sels[0] === 'msFibo' || sels[0] === 'sensenova');
   if (!singleRef) clearRefImage();
 }
 
