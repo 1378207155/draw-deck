@@ -235,10 +235,12 @@ async function genOne(modelKey, prompt, size, k, signal) {
   let modelName, endpoint, body;
   if (sense) {
     modelName = MODEL_SENSE;
-    endpoint = baseUrl + '/v1/images/generations';
+    const hasRef = !!( _refImage && !isAll() );
+    // 参考图（图生图）走独立的 /images/edits 端点；纯文生图走 /images/generations
+    endpoint = baseUrl + '/v1/images/' + (hasRef ? 'edits' : 'generations');
     body = { model: modelName, prompt, size, watermark: false, prompt_extend: true, response_format: 'url' };
-    // 参考图（图生图）：images 对象数组，每项含 image_url，第 1 张为主编辑图（最多 5 张）；商汤只认 png/jpeg，先转 PNG
-    if (_refImage && !isAll()) body.images = [{ image_url: await toPngDataUrl(_refImage) }];
+    // 参考图：images 对象数组，每项含 image_url，第 1 张为主编辑图（最多 5 张）；商汤只认 png/jpeg，先转 PNG
+    if (hasRef) body.images = [{ image_url: await toPngDataUrl(_refImage) }];
   } else {   // agnes
     modelName = modelKey === 'agnes25' ? MODEL_AGNES_25 : MODEL_AGNES_21;
     // 直连上游走 /v1/，走同源转发走 /agnes/v1/（Functions 去掉 /agnes 前缀）
