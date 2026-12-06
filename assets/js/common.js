@@ -256,10 +256,10 @@ function updatePickSummary() {
   const c = document.getElementById('pickCount');
   if (c) c.textContent = '已选 ' + n + ' 个模型 · ' + modeTxt;
 }
-// 当前勾选的模型是否支持参考图（Agnes / 商汤 / Fibo 支持；「全部」或含不支持的模型时不支持）
+// 当前勾选的模型是否支持参考图（Agnes / 商汤 / Qwen-Image / Fibo 支持；「全部」或含不支持的模型时不支持）
 function refImageSupported() {
   const sels = selectedModels();
-  return sels.length > 0 && sels.every(m => m === 'agnes21' || m === 'agnes25' || m === 'msFibo' || m === 'sensenova');
+  return sels.length > 0 && sels.every(m => m === 'agnes21' || m === 'agnes25' || m === 'msFibo' || m === 'sensenova' || m === 'msQwen21');
 }
 
 function toggleKeyUI() {
@@ -282,13 +282,13 @@ const MODEL_SIZES = {
   agnes25:   ['1024x1024', '2048x2048', '3072x3072', '4096x4096', '864x1152', '1728x2304', '2592x3456', '3456x4608', '1152x864', '2304x1728', '3456x2592', '4608x3456', '1312x736', '2624x1472', '3936x2208', '5248x2944', '736x1312', '1472x2624', '2208x3936', '2944x5248', '832x1248', '1664x2496', '2496x3744', '3328x4992', '1248x832', '2496x1664', '3744x2496', '4992x3328', '1568x672', '3136x1344', '4704x2016', '6272x2688'],
   // 魔搭 Z-Image-Turbo（github.com/Tongyi-MAI/Z-Image README「Recommended Parameters」）：
   // 官方推荐 512×512 ~ 2048×2048（按总像素面积计，任意宽高比）
-  msZimg:    ['1024x1024', '1280x720', '720x1280', '1344x768', '768x1344', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048'],
+  msZimg:    ['1024x1024', '1280x720', '720x1280', '1344x768', '768x1344', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048', '2048x1536', '1536x2048', '2048x1376', '1376x2048', '2048x1152', '1152x2048'],
   // 魔搭新增（均走异步通道，网关会归一化到最接近档位；实测 1024×1024 可行）
-  msQwen21:  ['1024x1024', '1280x720', '720x1280', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048'],
-  msKrea2:   ['1024x1024', '1280x720', '720x1280', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048'],
-  msMoss:    ['1024x1024', '1280x720', '720x1280', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048'],
-  // Fibo-2.0-edit-turbo 是图像编辑模型，输出跟随参考图；固定 1024×1024（无参考图会报错）
-  msFibo:    ['1024x1024'],
+  msQwen21:  ['1024x1024', '1280x720', '720x1280', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048', '2048x1536', '1536x2048', '2048x1376', '1376x2048', '2048x1152', '1152x2048'],
+  msKrea2:   ['1024x1024', '1280x720', '720x1280', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048', '2048x1152', '1152x2048', '2048x1536', '1536x2048', '2048x1376', '1376x2048'],
+  msMoss:    ['1024x1024', '1280x720', '720x1280', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048', '2048x1536', '1536x2048', '2048x1376', '1376x2048', '2048x1152', '1152x2048'],
+  // Fibo-2.0-edit-turbo 是图像编辑模型，必须有参考图（无参考图会报错）；实测支持多种尺寸，与其它魔搭模型同表
+  msFibo:    ['1024x1024', '1280x720', '720x1280', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048', '2048x1536', '1536x2048', '2048x1376', '1376x2048', '2048x1152', '1152x2048'],
   // FLUX.2 Klein（4B/9B）：width/height 均可 256-1920（默认 1024×768），steps 固定 4
   cfKlein4b: ['1024x1024', '1440x720', '720x1440', '1344x768', '768x1344', '1152x864', '864x1152'],
   cfKlein9b: ['1024x1024', '1440x720', '720x1440', '1344x768', '768x1344', '1152x864', '864x1152'],
@@ -431,7 +431,27 @@ function renderSizeMode() {
       applySizeMode();
     });
   });
-  resRow.innerHTML = SIZE_RES.map(function (r) {
+  // 分辨率胶囊：隐藏「与更低档位吸附到同一尺寸」的档位（如 msKrea2 上限 2048，3K/4K 会与 2K 相同，不显示）
+  const calcRatio = (sizeMode.ratio && sizeMode.ratio !== 'auto') ? sizeMode.ratio : '1:1';
+  let prevResSize = null;
+  const hiddenRes = {};
+  SIZE_RES.forEach(function (r) {
+    const t = targetSizeFor({ ratio: calcRatio, res: r.id, cw: 1536, ch: 1536 });
+    if (prevResSize !== null && t === prevResSize) hiddenRes[r.id] = true;
+    prevResSize = t;
+  });
+  // 当前选中的分辨率若被隐藏，回退到最高可见档并同步尺寸/摘要
+  if (hiddenRes[sizeMode.res]) {
+    for (let i = SIZE_RES.length - 1; i >= 0; i--) {
+      if (!hiddenRes[SIZE_RES[i].id]) { sizeMode.res = SIZE_RES[i].id; break; }
+    }
+    const sel2 = document.getElementById('size');
+    const v2 = targetSizeFor(sizeMode);
+    if (sel2 && v2 && Array.from(sel2.options).some(function (o) { return o.value === v2; })) sel2.value = v2;
+    updateSizeSummary();
+    saveSizeMode();
+  }
+  resRow.innerHTML = SIZE_RES.filter(function (r) { return !hiddenRes[r.id]; }).map(function (r) {
     return '<button type="button" class="res-item' + (sizeMode.res === r.id ? ' active' : '') + '" data-res="' + r.id + '">' + r.label + '</button>';
   }).join('');
   resRow.querySelectorAll('.res-item').forEach(function (b) {

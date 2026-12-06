@@ -192,6 +192,10 @@ async function genOne(modelKey, prompt, size, k, signal) {
       if (!_refImage) throw new Error('Fibo 是图像编辑模型，需要参考图：请先在输入框左下角「＋」添加一张图片');
       reqBody.image_url = _refImage;
     }
+    // Qwen-Image-2.1 支持参考图（图生图）：顶层 image_url 字段，值直接是 URL/Base64 字符串（单图）或字符串数组（多图）
+    if (modelKey === 'msQwen21' && _refImage && !isAll()) {
+      reqBody.image_url = _refImage;
+    }
     const r = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Authorization': 'Bearer ' + k, 'Content-Type': 'application/json', 'X-ModelScope-Async-Mode': 'true' },
@@ -582,11 +586,11 @@ function clearRefImage(ev) {
   if (typeof _genMode !== 'undefined' && _genMode !== 'i2i') clearRefImages();   // 文生图：参考图存于相册，一并清空（内部同步 _refImage=null）
   else _refImage = null;
 }
-// 参考图只在「单选 Agnes / 商汤 / Fibo」时生效；勾为多选或选了其它模型时静默清除（按用户要求：移除且不提示）
+// 参考图只在「单选 Agnes / 商汤 / Qwen-Image / Fibo」时生效；勾为多选或选了其它模型时静默清除（按用户要求：移除且不提示）
 function pruneRefForSelection() {
   if (!_refImage) return;
   const sels = selectedModels();
-  const singleRef = sels.length === 1 && (sels[0] === 'agnes21' || sels[0] === 'agnes25' || sels[0] === 'msFibo' || sels[0] === 'sensenova');
+  const singleRef = sels.length === 1 && (sels[0] === 'agnes21' || sels[0] === 'agnes25' || sels[0] === 'msFibo' || sels[0] === 'sensenova' || sels[0] === 'msQwen21');
   if (!singleRef) clearRefImage();
 }
 
