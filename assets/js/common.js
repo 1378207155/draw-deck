@@ -10,13 +10,14 @@ const MODEL_MS_QWEN21 = "Qwen/Qwen-Image-2.1";      // 文生图（异步）
 const MODEL_MS_KREA2 = "krea/Krea-2-Turbo";         // 文生图（异步）
 const MODEL_MS_MOSS = "OpenMOSS/MOSS-Image-SFT";    // 文生图（异步）
 const MODEL_MS_FIBO = "briaai/Fibo-2.0-edit-turbo"; // 图像编辑（异步，需参考图 image_url）
+const MODEL_MS_MMH3 = "MiniMax/MiniMax-H3-Image";   // 文生图+图像编辑（异步）；魔搭托管 W/H∈[64,2048]，steps 必须 6，参考图=顶层 image_url
 const API_CF = "https://api.cloudflare.com";
 const API_MS = "https://api-inference.modelscope.cn";
 
 // 是否 Cloudflare 系模型（共用 keyCF 与 /cf/run 转发通道）
 function isCFKey(mk) { return mk === 'cfKlein4b' || mk === 'cfKlein9b'; }
 // 是否魔搭系模型（共用 keyMS 与 /ms/v1 异步转发通道）
-function isMSKey(mk) { return mk === 'msZimg' || mk === 'msQwen21' || mk === 'msKrea2' || mk === 'msMoss' || mk === 'msFibo'; }
+function isMSKey(mk) { return mk === 'msZimg' || mk === 'msQwen21' || mk === 'msKrea2' || mk === 'msMoss' || mk === 'msFibo' || mk === 'msMmh3'; }
 // 魔搭异步通道下，按模型 key 解析真实 modelId
 function msModelId(mk) {
   switch (mk) {
@@ -24,6 +25,7 @@ function msModelId(mk) {
     case 'msKrea2': return MODEL_MS_KREA2;
     case 'msMoss': return MODEL_MS_MOSS;
     case 'msFibo': return MODEL_MS_FIBO;
+    case 'msMmh3': return MODEL_MS_MMH3;
     default: return MODEL_MS_ZIMG;
   }
 }
@@ -256,10 +258,10 @@ function updatePickSummary() {
   const c = document.getElementById('pickCount');
   if (c) c.textContent = '已选 ' + n + ' 个模型 · ' + modeTxt;
 }
-// 当前勾选的模型是否支持参考图（Agnes / 商汤 / Qwen-Image / Fibo 支持；「全部」或含不支持的模型时不支持）
+// 当前勾选的模型是否支持参考图（Agnes / 商汤 / Qwen-Image / MiniMax-H3 / Fibo 支持；「全部」或含不支持的模型时不支持）
 function refImageSupported() {
   const sels = selectedModels();
-  return sels.length > 0 && sels.every(m => m === 'agnes21' || m === 'agnes25' || m === 'msFibo' || m === 'sensenova' || m === 'msQwen21');
+  return sels.length > 0 && sels.every(m => m === 'agnes21' || m === 'agnes25' || m === 'msFibo' || m === 'sensenova' || m === 'msQwen21' || m === 'msMmh3');
 }
 
 function toggleKeyUI() {
@@ -287,6 +289,8 @@ const MODEL_SIZES = {
   msQwen21:  ['1024x1024', '1280x720', '720x1280', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048', '2048x1536', '1536x2048', '2048x1376', '1376x2048', '2048x1152', '1152x2048'],
   msKrea2:   ['1024x1024', '1280x720', '720x1280', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048', '2048x1152', '1152x2048', '2048x1536', '1536x2048', '2048x1376', '1376x2048'],
   msMoss:    ['1024x1024', '1280x720', '720x1280', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048', '2048x1536', '1536x2048', '2048x1376', '1376x2048', '2048x1152', '1152x2048'],
+  // MiniMax-H3-Image（魔搭托管）：实测 W/H 均 ∈ [64,2048]（超界报 400），1024/2048 档位全部可用；官方 16MP 大尺寸仅 MiniMax 自家 API 支持
+  msMmh3:    ['1024x1024', '1280x720', '720x1280', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048', '2048x1536', '1536x2048', '2048x1376', '1376x2048', '2048x1152', '1152x2048'],
   // Fibo-2.0-edit-turbo 是图像编辑模型，必须有参考图（无参考图会报错）；实测支持多种尺寸，与其它魔搭模型同表
   msFibo:    ['1024x1024', '1280x720', '720x1280', '1152x864', '864x1152', '1536x1024', '1024x1536', '2048x1024', '1024x2048', '2048x2048', '2048x1536', '1536x2048', '2048x1376', '1376x2048', '2048x1152', '1152x2048'],
   // FLUX.2 Klein（4B/9B）：width/height 均可 256-1920（默认 1024×768），steps 固定 4
@@ -841,6 +845,7 @@ const MODEL_LIST = [
   { key: 'msQwen21', label: 'Qwen-Image 2.1', keyEl: 'keyMS' },
   { key: 'msKrea2', label: 'Krea 2 Turbo', keyEl: 'keyMS' },
   { key: 'msMoss', label: 'MOSS-Image-SFT', keyEl: 'keyMS' },
+  { key: 'msMmh3', label: 'MiniMax-H3-Image', keyEl: 'keyMS' },
   { key: 'msFibo', label: 'Fibo-2.0-edit', keyEl: 'keyMS' },
 ];
 
@@ -860,6 +865,7 @@ const MODEL_ABBR = {
   msQwen21: 'q2',
   msKrea2: 'kr',
   msMoss: 'mo',
+  msMmh3: 'm3',
   msFibo: 'fb',
 };
 function modelAbbr(key) {

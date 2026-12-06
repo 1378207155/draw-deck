@@ -185,15 +185,16 @@ async function genOne(modelKey, prompt, size, k, signal) {
       size: size,
       width: +p[0] || 1024,
       height: +p[1] || 1024,
-      num_inference_steps: 9
+      // MiniMax-H3-Image 蒸馏为 6 步，其它值会被拒（HTTP 400）；其余魔搭模型用 9
+      num_inference_steps: modelKey === 'msMmh3' ? 6 : 9
     };
     // Fibo 是图像编辑模型，必须带参考图（image_url 接受 dataURL）；无参考图直接报错，不浪费一次请求
     if (modelKey === 'msFibo') {
       if (!_refImage) throw new Error('Fibo 是图像编辑模型，需要参考图：请先在输入框左下角「＋」添加一张图片');
       reqBody.image_url = _refImage;
     }
-    // Qwen-Image-2.1 支持参考图（图生图）：顶层 image_url 字段，值直接是 URL/Base64 字符串（单图）或字符串数组（多图）
-    if (modelKey === 'msQwen21' && _refImage && !isAll()) {
+    // Qwen-Image-2.1 / MiniMax-H3-Image 支持参考图（图生图）：顶层 image_url 字段，值直接是 URL/Base64 字符串（单图）或字符串数组（多图）
+    if ((modelKey === 'msQwen21' || modelKey === 'msMmh3') && _refImage && !isAll()) {
       reqBody.image_url = _refImage;
     }
     const r = await fetch(endpoint, {
@@ -590,7 +591,7 @@ function clearRefImage(ev) {
 function pruneRefForSelection() {
   if (!_refImage) return;
   const sels = selectedModels();
-  const singleRef = sels.length === 1 && (sels[0] === 'agnes21' || sels[0] === 'agnes25' || sels[0] === 'msFibo' || sels[0] === 'sensenova' || sels[0] === 'msQwen21');
+  const singleRef = sels.length === 1 && (sels[0] === 'agnes21' || sels[0] === 'agnes25' || sels[0] === 'msFibo' || sels[0] === 'sensenova' || sels[0] === 'msQwen21' || sels[0] === 'msMmh3');
   if (!singleRef) clearRefImage();
 }
 
