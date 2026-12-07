@@ -125,7 +125,7 @@ async function batchRun(opts) {
     prog.appendChild(it);
     return { promptEl: promptEl, item: it, file: f };
   });
-  window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });   // 页面滚到底部，显示最新消息
+  scrollImagePanelToBottom();   // 消息区滚到底部，显示最新消息
 
   const modelTasks = {};
   models.forEach(function (mm) { modelTasks[mm] = []; });

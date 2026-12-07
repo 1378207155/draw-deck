@@ -242,6 +242,13 @@ window.addEventListener('scroll', function (e) {   // 页面滚动时关闭（�
 }, true);
 window.addEventListener('resize', closeAllDrops);
 
+// 文生图面板：把消息区滚到底部。#panel0 是视口钉定的全宽内部滚动容器（body 不滚），
+// 滚到底要作用在 #panel0 本身；image.js / batch.js 追加新消息后用它显示最新消息
+function scrollImagePanelToBottom() {
+  const panel = document.getElementById('panel0');
+  if (panel) panel.scrollTo({ top: panel.scrollHeight, behavior: 'smooth' });
+}
+
 function openModelPicker() {
   updatePickSummary();
   openDrop(document.getElementById('modelPicker'), document.getElementById('btnModelPick'));

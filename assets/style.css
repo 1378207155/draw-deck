@@ -337,16 +337,45 @@
   .check { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); margin-bottom:14px; }
   .check input { width:auto; }
   #result { margin-top:18px; }
-  /* ---------- 聊天式生成展示（仅文生图面板）：页面级滚动 + 输入框 position:fixed 钉在视口底部（composer 已移出卡片：卡片的 backdrop-filter 会为 fixed 后代创建包含块，留在卡内会跟着卡片滚） ---------- */
-  /* 毛玻璃底（无边框）：与原始 .card 相同的毛玻璃参数（10% 半透明白 + 5px 模糊） */
-  /* 文生图标签：body 顶部 padding 归 0，玻璃卡贴上视口顶边（:has 直接看当前面板，首帧即生效，无需 JS 同步） */
+  /* ---------- 聊天式生成展示（仅文生图面板）：不漏底滚动模式（与示例同构） ----------
+     #panel0 = 视口钉定的【全宽】滚动容器（top:0 → bottom:16px，与输入框底边平齐），
+     滚动条贴页面右缘（示例 .chat-scroll-area 即 width:100% 全宽滚动区）；
+     玻璃层 = #panel0::before（position:fixed 静止层，max 1000px 居中、底边与输入框底边平齐，
+     对应示例 .main-content::before）；内容（.card）在滚动容器内居中随内容滚动，玻璃静止。
+     内容滚动范围物理止于输入框底边：最多滚到输入框后面（白底不透明盖住），
+     底部 16px 缝隙永远只露页面背景，物理上不可能漏字；body 不滚、无需 JS 裁剪。 */
+  /* 文生图标签：body 顶部 padding 归 0（:has 直接看当前面板，首帧即生效，无需 JS 同步）；
+     同时取消 html 的滚动条预留槽（scrollbar-gutter:stable 会空出 15px），
+     让全宽滚动容器右缘贴住视口真正的右边缘，滚动条才能「贴合页面右边」 */
   body:has(#panel0.show) { padding-top:0; }
-  /* min-height 只扣底部 24px：文生图标签下 body 顶部 padding 已为 0；内容长时页面正常滚动（滚动条在页面右侧） */
-  #panel0 .card { display:flex; flex-direction:column; min-height:calc(100vh - 24px);
+  html:has(#panel0.show) { scrollbar-gutter:auto; }
+  /* 全宽滚动容器：左右贴页面边缘 → 滚动条贴页面右边；bottom:16px 与输入框底边平齐 */
+  #panel0 { position:fixed; top:0; bottom:16px; left:0; right:0; overflow-y:auto; scroll-behavior:smooth; overscroll-behavior:contain; }
+  /* 玻璃层（静止不随内容滚）：与输入框同宽同位（max 1000px、左右各 24px、底边离视口底 16px）；
+     z-index:-1 压到内容之下、页面背景之上；pointer-events:none 不挡交互 */
+  #panel0::before { content:""; position:fixed; top:0; bottom:16px; left:50%; transform:translateX(-50%);
+    width:min(1000px, calc(100% - 48px));
     background:color-mix(in srgb, var(--card) 10%, transparent);
     backdrop-filter:blur(5px); -webkit-backdrop-filter:blur(5px);
-    border:none; border-radius:0; box-shadow:none; padding:0; }
-  /* 底部 240px padding 给固定输入框留位：最后一条消息能滚到输入框正上方 */
+    z-index:-1; pointer-events:none; }
+  /* 内容包装器（对应示例 .chat-content-wrapper）：滚动容器内居中，宽度公式与输入框/.wrap 一致
+     （max 1000px、左右各 24px）；min-height:100% 让内容区始终铺满到输入框底边 */
+  #panel0 .card { width:min(1000px, calc(100% - 48px)); margin:0 auto; min-height:100%;
+    display:flex; flex-direction:column;
+    background:none; border:none; border-radius:0; box-shadow:none; padding:0;
+    backdrop-filter:none; -webkit-backdrop-filter:none; }
+  /* 滚动条：即梦同款（14px 透明轨道 + 6px 圆角滑块，悬停加深），贴页面右缘。
+     注意 Chrome 121+ 支持 scrollbar-width 后会忽略 ::-webkit-scrollbar-*，标准属性只给 Firefox */
+  #panel0::-webkit-scrollbar { width:14px; }
+  #panel0::-webkit-scrollbar-track { background:transparent; }
+  #panel0::-webkit-scrollbar-thumb { background-color:rgba(0,0,0,.1); border-radius:10px;
+    border:4px solid transparent; background-clip:padding-box; transition:background-color .2s; }
+  #panel0:hover::-webkit-scrollbar-thumb { background-color:rgba(0,0,0,.3); }
+  @supports (-moz-appearance: none) {
+    #panel0 { scrollbar-width:thin; scrollbar-color:rgba(0,0,0,.15) transparent; }
+  }
+  /* 底部留白给固定输入框留位：最后一条消息能滚到输入框正上方。
+     实际值由 init.js 按输入框实测高度动态写入（输入框会随工具条换行变高），240px 仅作无 JS 兜底 */
   #panel0 #result { order:1; flex:1 0 auto; margin:0; padding:16px 20px 240px; }
   /* ---------- 空状态：灵感引导区（标题 + 副标题 + 极光灵感卡）；有消息后隐藏 ---------- */
   #result .hero-section { width:100%; max-width:900px; margin:0 auto; display:flex; flex-direction:column; align-items:center; gap:12px; padding-top:24px; }
@@ -383,8 +412,8 @@
   /* 出现消息后隐藏灵感引导区 */
   #result:has(.chat-msg) .hero-section { display:none; }
   #panel0 #err { order:2; flex:none; padding:0 20px; }
-  /* position:fixed 钉在视口底部（bottom:16px 悬浮缝隙）；宽度与 .wrap 一致（max 1000px、左右各 24px）→ 与消息区同宽、两边不留白。
-     缝隙里不露消息：靠 init.js 的滚动裁剪（#result 在输入框底边以下部分被 clip 掉），缝隙处只露卡片玻璃/页面背景，无任何遮挡物 */
+  /* 输入框（保持原样）：position:fixed 钉在视口底部（bottom:16px 悬浮缝隙）；宽度与 .wrap 一致（max 1000px、左右各 24px）→ 与消息区同宽、两边不留白。
+     不漏底：滚动容器（玻璃卡）底边与本输入框底边平齐，内容物理上滚不进底部缝隙 */
   #panel0 .composer { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); width:min(1000px, calc(100% - 48px)); z-index:50; }
   .chat-msg { margin-bottom:22px; animation:msgIn .25s ease; }
   @keyframes msgIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }

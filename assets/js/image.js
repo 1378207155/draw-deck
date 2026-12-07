@@ -447,7 +447,6 @@ async function generate() {
   grid.className = 'gen-grid';
   msg.appendChild(grid);
   result.appendChild(msg);
-  window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });   // 页面滚到底部，显示最新消息
   rerollLoader(); // 每次生成随机一种加载动效，本次所有格子统一
   models.forEach(mk => {
     const ratio = reservedRatio(mk, size);
@@ -463,6 +462,8 @@ async function generate() {
     }
     secs[mk] = { slots };
   });
+  scrollImagePanelToBottom();   // 必须在格子全部加入后再滚：平滑滚动的目标值取调用时的 scrollHeight，
+                                // 若在空 grid 时调用，目标会差一行图片的高度，最后一行被输入框盖住
 
   // 记录本次上下文（供失败单张重试）
   _lastCtx = { prompt, size, models: {} };

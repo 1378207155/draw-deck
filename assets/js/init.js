@@ -94,31 +94,24 @@ document.querySelectorAll('button[title]:not([aria-label])').forEach(function (b
   b.setAttribute('aria-label', b.getAttribute('title'));
 });
 
-// ---------- 文生图：消息不能滚出输入框底部 ----------
-// 输入框 position:fixed 钉在视口底部（bottom:16px），页面正常滚动；滚动/内容变化时用 clip-path
-// 把 #result 在输入框底边以下的部分裁掉——缝隙处只露卡片玻璃/页面背景，看不到消息，也没有任何遮挡物
+// ---------- 文生图：不漏底滚动模式 + 底部留白跟随输入框实际高度 ----------
+// 滚动容器（#panel0，全宽、视口钉定）底边与输入框底边平齐（均离视口底 16px）：
+// 内容滚动范围物理上止于输入框底边，最多滚到输入框后面（白底不透明直接盖住），
+// 底部 16px 缝隙永远只露页面背景——无需 clip-path / JS 裁剪（旧版页面级滚动 + JS clip 已移除）。
+// 底部留白必须跟随输入框实际高度：输入框高度会随工具条换行变化（桌面约 188px、窄屏约 252px+），
+// 固定 240px 留白在窄屏下会让最后一条图片被输入框盖住一半。
+// 用 ResizeObserver 实测输入框高度写入 #result 的 padding-bottom（CSS 里的 240px 仅作无 JS 兜底）。
 (function () {
-  const panel = document.getElementById('panel0');
   const result = document.getElementById('result');
   const composer = document.getElementById('composer');
-  if (!panel || !result || !composer) return;
-  let ticking = false;
+  if (!result || !composer) return;
   function update() {
-    ticking = false;
-    if (!panel.classList.contains('show')) {
-      if (result.style.clipPath) result.style.clipPath = '';
-      return;
-    }
-    const r = result.getBoundingClientRect();
-    const limit = composer.getBoundingClientRect().bottom;   // 输入框底边（视口坐标，固定不动）
-    const clip = Math.max(0, r.bottom - limit);
-    result.style.clipPath = clip > 0 ? 'inset(0 0 ' + Math.ceil(clip) + 'px 0)' : '';
+    const h = composer.getBoundingClientRect().height;
+    if (h > 0) result.style.paddingBottom = Math.ceil(h + 40) + 'px';   // +40px 余量：最后一条消息停在输入框上方
   }
-  function request() { if (!ticking) { ticking = true; requestAnimationFrame(update); } }
-  window.addEventListener('scroll', request, { passive: true });
-  window.addEventListener('resize', request, { passive: true });
-  try { new ResizeObserver(request).observe(result); } catch (e) {}   // 新消息加入、内容变高时也要更新
   update();
+  try { new ResizeObserver(update).observe(composer); } catch (e) {}
+  window.addEventListener('resize', update);
 })();
 
 // ---------- 灵感画廊：从 assets/gallery.json 随机取 4 张（url = 图片地址，prompt = 对应提示词） ----------
