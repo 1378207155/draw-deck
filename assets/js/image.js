@@ -776,13 +776,55 @@ function renderRefThumbs() {
 }
 renderRefThumbs();
 
+// ---------- 悬停操作条（右下角：用作参考图 / 下载原图） ----------
+const SLOT_ACTS_HTML = '<div class="slot-acts">' +
+  '<button type="button" class="slot-act" data-act="ref" data-tip="用作参考图" aria-label="用作参考图"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.393 2.607a5 5 0 0 1 5 5v4.265A6 6 0 0 0 19.6 11.6c-.07 0-.139.002-.207.004V7.607a3 3 0 0 0-3-3H7.607a3 3 0 0 0-3 3v7.728l3.559-3.69a3.161 3.161 0 0 1 4.357-.184l2.536 2.219a5.992 5.992 0 0 0-1.05 1.74l-2.804-2.454a1.161 1.161 0 0 0-1.6.067l-4.628 4.8a2.998 2.998 0 0 0 2.63 1.56h6.265c.23.738.601 1.414 1.08 2H7.606l-.256-.007a5 5 0 0 1-4.634-3.956l-.068-.064.044-.047a5.01 5.01 0 0 1-.079-.67l-.007-.257V7.607a5 5 0 0 1 5-5h8.786Zm-.704 4.23a1.556 1.556 0 1 1 0 3.112 1.556 1.556 0 0 1 0-3.112Z"></path><path d="M15.6 16.5h4.4v1.8h-4.4zM19.4 14.2l3.8 3.2-3.8 3.2z"></path></svg></button>' +
+  '<button type="button" class="slot-act" data-act="dl" data-tip="下载原图" aria-label="下载原图"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><polyline points="6 10 12 16 18 10"/><path d="M5 20h14"/></svg></button>' +
+  '</div>';
+
+// 用作参考图：把生成图 URL 直接加入参考图相册（与文件上传同规则：文生图最多 1 张、达上限替换；
+// 模型不支持时由 pruneRefForSelection 静默移除，此时给警告提示；成功不提示）
+function useAsRefImage(url) {
+  if (!url) return;
+  const max = (typeof _genMode !== 'undefined' && _genMode !== 'i2i') ? 1 : undefined;
+  if (max && refImages.length >= max) refImages.length = 0;
+  refImages.push({ url: url, rotate: (Math.random() * 6 - 3).toFixed(1) + 'deg' });
+  syncRefImageFromAlbum();
+  if (typeof pruneRefForSelection === 'function') pruneRefForSelection();
+  renderRefThumbs();
+  if (typeof updateBtn === 'function') updateBtn();
+  if (!refImages.length) showToast({ type: 'warning', title: '当前模型不支持参考图' });
+}
+
 function imgLoaded(img) {
   const wrap = img.parentElement;
   if (wrap && wrap.classList.contains('img-wrap')) {
     const slot = wrap.parentElement;
-    if (slot && slot.classList.contains('gen-slot')) slot.classList.add('loaded');
+    if (slot && slot.classList.contains('gen-slot')) {
+      slot.classList.add('loaded');
+      // 操作条在图片就绪时注入一次（文生图 / 批量图生图 / 重试通用）；源图格子不显示
+      if (!slot.classList.contains('bi-src-cell') && !slot.querySelector('.slot-acts')) {
+        slot.insertAdjacentHTML('beforeend', SLOT_ACTS_HTML);
+      }
+    }
   }
 }
+
+// 操作条点击（事件委托：格子是动态创建的）；stopPropagation 避免误触灯箱
+document.addEventListener('click', function (e) {
+  const btn = e.target.closest ? e.target.closest('.slot-act') : null;
+  if (!btn) return;
+  e.stopPropagation();
+  const slot = btn.closest('.gen-slot');
+  if (!slot) return;
+  const img = slot.querySelector('.img-wrap img');
+  const url = img ? (img.dataset.full || img.src) : '';
+  if (btn.dataset.act === 'ref') {
+    useAsRefImage(url);
+  } else if (btn.dataset.act === 'dl') {
+    if (url) downloadImage(url);
+  }
+});
 
 function imgFailed(img) {
   const wrap = img.parentElement;
