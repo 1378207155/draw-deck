@@ -113,6 +113,36 @@ function toPngDataUrl(dataUrl) {
   });
 }
 
+// Cloudflare 参考图：官方要求二进制且小于 512x512
+// dataURL 直接取；外部 http(s) 图经同源 /img 代理取（避免跨域污染 canvas）；
+// 最后最长边缩到 ≤512，返回 PNG Blob
+async function refImageToBlob(url, maxSize) {
+  const max = maxSize || 512;
+  let blob;
+  if (url.indexOf('data:') === 0) {
+    blob = await (await fetch(url)).blob();
+  } else if (/^https?:\/\//i.test(url)) {
+    const r = await fetch('/img?url=' + encodeURIComponent(url));
+    if (!r.ok) throw new Error('参考图加载失败（代理 ' + r.status + '）');
+    blob = await r.blob();
+  } else {
+    blob = await (await fetch(url)).blob();
+  }
+  const bmp = await createImageBitmap(blob);
+  let w = bmp.width, h = bmp.height;
+  if (w > max || h > max) {
+    const s = max / Math.max(w, h);
+    w = Math.max(1, Math.round(w * s)); h = Math.max(1, Math.round(h * s));
+  }
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  c.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  if (bmp.close) bmp.close();
+  return await new Promise(function (res, rej) {
+    c.toBlob(function (b) { b ? res(b) : rej(new Error('参考图转换失败')); }, 'image/png');
+  });
+}
+
 async function genOne(modelKey, prompt, size, k, signal) {
   const sense = modelKey === 'sensenova';
   const agnes = modelKey === 'agnes21' || modelKey === 'agnes25';
@@ -147,6 +177,10 @@ async function genOne(modelKey, prompt, size, k, signal) {
     fd.append('prompt', prompt);
     fd.append('width', String(w));
     fd.append('height', String(h));
+    // 参考图（图生图）：input_image_0 二进制，官方限制小于 512x512（refImageToBlob 自动缩放）
+    if (_refImage && !isAll()) {
+      fd.append('input_image_0', await refImageToBlob(_refImage, 512), 'ref.png');
+    }
     r = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Authorization': 'Bearer ' + k, 'X-CF-Account-Id': acid },
@@ -589,11 +623,11 @@ function clearRefImage(ev) {
   if (typeof _genMode !== 'undefined' && _genMode !== 'i2i') clearRefImages();   // 文生图：参考图存于相册，一并清空（内部同步 _refImage=null）
   else _refImage = null;
 }
-// 参考图只在「单选 Agnes / 商汤 / Qwen-Image / Fibo」时生效；勾为多选或选了其它模型时静默清除（按用户要求：移除且不提示）
+// 参考图只在「单选 Agnes / 商汤 / Qwen-Image / Fibo / CF Klein」时生效；勾为多选或选了其它模型时静默清除（按用户要求：移除且不提示）
 function pruneRefForSelection() {
   if (!_refImage) return;
   const sels = selectedModels();
-  const singleRef = sels.length === 1 && (sels[0] === 'agnes21' || sels[0] === 'agnes25' || sels[0] === 'msFibo' || sels[0] === 'sensenova' || sels[0] === 'msQwen21' || sels[0] === 'msMmh3');
+  const singleRef = sels.length === 1 && (sels[0] === 'agnes21' || sels[0] === 'agnes25' || sels[0] === 'msFibo' || sels[0] === 'sensenova' || sels[0] === 'msQwen21' || sels[0] === 'msMmh3' || sels[0] === 'cfKlein4b' || sels[0] === 'cfKlein9b');
   if (!singleRef) clearRefImage();
 }
 

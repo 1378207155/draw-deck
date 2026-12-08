@@ -265,10 +265,10 @@ function updatePickSummary() {
   const c = document.getElementById('pickCount');
   if (c) c.textContent = '已选 ' + n + ' 个模型 · ' + modeTxt;
 }
-// 当前勾选的模型是否支持参考图（Agnes / 商汤 / Qwen-Image / MiniMax-H3 / Fibo 支持；「全部」或含不支持的模型时不支持）
+// 当前勾选的模型是否支持参考图（Agnes / 商汤 / Qwen-Image / MiniMax-H3 / Fibo / CF Klein 支持；「全部」或含不支持的模型时不支持）
 function refImageSupported() {
   const sels = selectedModels();
-  return sels.length > 0 && sels.every(m => m === 'agnes21' || m === 'agnes25' || m === 'msFibo' || m === 'sensenova' || m === 'msQwen21' || m === 'msMmh3');
+  return sels.length > 0 && sels.every(m => m === 'agnes21' || m === 'agnes25' || m === 'msFibo' || m === 'sensenova' || m === 'msQwen21' || m === 'msMmh3' || m === 'cfKlein4b' || m === 'cfKlein9b');
 }
 
 function toggleKeyUI() {
