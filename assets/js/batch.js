@@ -163,9 +163,12 @@ async function batchRun(opts) {
       grid.className = 'gen-grid';
       row.item.appendChild(grid);
 
+      // 本行格子宽高比跟随所选尺寸（源图与生成图一致，避免源图被裁成 1:1）
+      const rowRatio = reservedRatio(models[0] || '', size);
       // 源图：复用 gen-slot 样式 + 左上角「源图」白色角标；不给 data-label、并隐藏底部悬停渐变，去掉悬停标签
       const srcCell = document.createElement('div');
       srcCell.className = 'gen-slot bi-src-cell';
+      srcCell.style.aspectRatio = rowRatio;
       const srcBadge = document.createElement('span');
       srcBadge.className = 'bi-cell-badge';
       srcBadge.textContent = '源图';
@@ -188,8 +191,9 @@ async function batchRun(opts) {
         for (let c = 0; c < count; c++) {
           const cell = document.createElement('div');
           cell.className = 'gen-slot';
+          cell.style.aspectRatio = reservedRatio(mk, size);   // 格子宽高比跟随所选尺寸
           cell.dataset.model = mk;
-          cell.dataset.label = modelLabel(mk) + ' ' + (c + 1);
+          cell.dataset.label = modelLabel(mk);   // 悬停标签：只显示模型名称
           const wrap = document.createElement('div');
           wrap.className = 'img-wrap';
           const loading = document.createElement('div');

@@ -454,8 +454,9 @@ async function generate() {
     for (let i = 0; i < TOTAL; i++) {
       const slot = document.createElement('div');
       slot.className = 'gen-slot';
+      slot.style.aspectRatio = ratio;   // 格子宽高比跟随所选尺寸（如 9:16 竖版），占位与出图同比例不跳变
       slot.dataset.model = mk;   // lightbox 反查模型名用
-      slot.dataset.label = modelLabel(mk) + ' ' + (i+1);   // 悬停遮罩文本（用 ::after 显示，不被 innerHTML 替换清掉）
+      slot.dataset.label = modelLabel(mk);   // 悬停遮罩文本（用 ::after 显示，不被 innerHTML 替换清掉）：只显示模型名称
       slot.innerHTML = slotSkeleton(i, ratio, '图片 ' + (i+1) + ' 生成中…'); // 先按目标尺寸占位
       grid.appendChild(slot);
       slots.push(slot);
