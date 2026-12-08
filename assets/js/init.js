@@ -114,6 +114,37 @@ document.querySelectorAll('button[title]:not([aria-label])').forEach(function (b
   window.addEventListener('resize', update);
 })();
 
+// ---------- 回到底部（示例同款）：滚离底部 >10px 时显示，点击平滑回到底部 ----------
+// 位置由 JS 计算：右缘 = 内容列右缘内侧 12px（内容列与输入框同宽同位），底部 = 输入框顶边上方 12px
+(function () {
+  const panel = document.getElementById('panel0');
+  const btn = document.getElementById('scrollBottomBtn');
+  const composer = document.getElementById('composer');
+  if (!panel || !btn || !composer) return;
+  function position() {
+    const vw = window.innerWidth;
+    const W = Math.min(1000, vw - 48);
+    btn.style.right = (vw - W) / 2 + 12 + 'px';
+    const h = composer.getBoundingClientRect().height;
+    if (h > 0) btn.style.bottom = 16 + h + 12 + 'px';
+  }
+  function update() {
+    const d = panel.scrollHeight - panel.scrollTop - panel.clientHeight;
+    btn.classList.toggle('show', d > 10);
+  }
+  const toBottom = () => panel.scrollTo({ top: panel.scrollHeight, behavior: 'smooth' });
+  position();
+  update();
+  panel.addEventListener('scroll', update, { passive: true });
+  window.addEventListener('resize', () => { position(); update(); }, { passive: true });
+  try { new ResizeObserver(position).observe(composer); } catch (e) {}
+  try { new ResizeObserver(update).observe(document.getElementById('result')); } catch (e) {}   // 内容增减（未滚动）时也刷新显隐
+  btn.addEventListener('click', toBottom);
+  btn.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toBottom(); }
+  });
+})();
+
 // ---------- 灵感画廊：从 assets/gallery.json 随机取 4 张（url = 图片地址，prompt = 对应提示词） ----------
 // 卡片点击把对应提示词填入输入框（fillText 在 image.js，本文件最后加载，可用）；
 // gallery.json 加载失败 → 保持渐变占位、无点击；单张图片加载失败 → 回退渐变占位（点击仍可填提示词）。

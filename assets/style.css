@@ -415,6 +415,17 @@
   /* 输入框（保持原样）：position:fixed 钉在视口底部（bottom:16px 悬浮缝隙）；宽度与 .wrap 一致（max 1000px、左右各 24px）→ 与消息区同宽、两边不留白。
      不漏底：滚动容器（玻璃卡）底边与本输入框底边平齐，内容物理上滚不进底部缝隙 */
   #panel0 .composer { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); width:min(1000px, calc(100% - 48px)); z-index:50; }
+  /* 回到底部（示例同款）：毛玻璃胶囊，滚离底部时淡入；right/bottom 由 init.js 计算
+     （右缘对齐内容列内侧 12px、底部 = 输入框顶边上方 12px，跟随输入框高度） */
+  .scroll-bottom-btn { position:fixed; z-index:49; height:32px; padding:0 14px; border-radius:16px;
+    background:rgba(255,255,255,.7); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+    border:1px solid rgba(255,255,255,.8); box-shadow:0 2px 10px rgba(0,0,0,.05);
+    display:flex; align-items:center; justify-content:center; gap:4px;
+    color:#555; font-size:13px; cursor:pointer; user-select:none;
+    opacity:0; visibility:hidden; transform:translateY(10px); transition:all .3s ease; }
+  .scroll-bottom-btn.show { opacity:1; visibility:visible; transform:translateY(0); }
+  .scroll-bottom-btn:hover { background:rgba(255,255,255,1); color:#333; }
+  .scroll-bottom-btn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
   .chat-msg { margin-bottom:22px; animation:msgIn .25s ease; }
   @keyframes msgIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
   /* 提示词：只有一份文字。默认两行纯文本（无卡片）；悬停时同一元素展开为浮层卡片（不挤压布局、不滚动页面）。
