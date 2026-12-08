@@ -676,6 +676,10 @@ function renderRefGrid() {
   }).join('');
   html += '<div class="ref-view-add" role="button" tabindex="0" aria-label="添加参考图" onclick="triggerRefAdd()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();triggerRefAdd();}"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></div>';
   body.innerHTML = html;
+  // 点击图片预览大图（多张参考图可左右切换）；✕ 删除按钮独立，不受影响
+  body.querySelectorAll('.ref-view-item img').forEach(function (img, i) {
+    img.onclick = function () { if (refImages[i]) showRefLightbox(refImages.map(r => r.url), refImages[i].url); };
+  });
 }
 function renderRefThumbs() {
   clearTimeout(refExpandTimer);
@@ -723,6 +727,8 @@ function renderRefThumbs() {
     img.alt = '参考图 ' + (index + 1);
     img.decoding = 'async';
     d.appendChild(img);
+    // 点击拍立得卡片预览大图（多张参考图可左右切换；✕ / 查看全部 有独立 stopPropagation，不受影响）
+    d.onclick = function () { showRefLightbox(refImages.map(r => r.url), item.url); };
 
     if (isReplaced) {
       const ec = document.createElement('div');
@@ -777,10 +783,11 @@ function renderRefThumbs() {
 renderRefThumbs();
 
 // ---------- 悬停操作条（右下角：用作参考图 / 下载原图） ----------
-const SLOT_ACTS_HTML = '<div class="slot-acts">' +
-  '<button type="button" class="slot-act" data-act="ref" data-tip="用作参考图" aria-label="用作参考图"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.393 2.607a5 5 0 0 1 5 5v4.265A6 6 0 0 0 19.6 11.6c-.07 0-.139.002-.207.004V7.607a3 3 0 0 0-3-3H7.607a3 3 0 0 0-3 3v7.728l3.559-3.69a3.161 3.161 0 0 1 4.357-.184l2.536 2.219a5.992 5.992 0 0 0-1.05 1.74l-2.804-2.454a1.161 1.161 0 0 0-1.6.067l-4.628 4.8a2.998 2.998 0 0 0 2.63 1.56h6.265c.23.738.601 1.414 1.08 2H7.606l-.256-.007a5 5 0 0 1-4.634-3.956l-.068-.064.044-.047a5.01 5.01 0 0 1-.079-.67l-.007-.257V7.607a5 5 0 0 1 5-5h8.786Zm-.704 4.23a1.556 1.556 0 1 1 0 3.112 1.556 1.556 0 0 1 0-3.112Z"></path><path d="M15.6 16.5h4.4v1.8h-4.4zM19.4 14.2l3.8 3.2-3.8 3.2z"></path></svg></button>' +
-  '<button type="button" class="slot-act" data-act="dl" data-tip="下载原图" aria-label="下载原图"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><polyline points="6 10 12 16 18 10"/><path d="M5 20h14"/></svg></button>' +
-  '</div>';
+// 按钮拆成常量：灵感画廊卡片（init.js）复用「用作参考图」「预览大图」按钮
+const REF_ACT_BTN_HTML = '<button type="button" class="slot-act" data-act="ref" data-tip="用作参考图" aria-label="用作参考图"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.393 2.607a5 5 0 0 1 5 5v4.265A6 6 0 0 0 19.6 11.6c-.07 0-.139.002-.207.004V7.607a3 3 0 0 0-3-3H7.607a3 3 0 0 0-3 3v7.728l3.559-3.69a3.161 3.161 0 0 1 4.357-.184l2.536 2.219a5.992 5.992 0 0 0-1.05 1.74l-2.804-2.454a1.161 1.161 0 0 0-1.6.067l-4.628 4.8a2.998 2.998 0 0 0 2.63 1.56h6.265c.23.738.601 1.414 1.08 2H7.606l-.256-.007a5 5 0 0 1-4.634-3.956l-.068-.064.044-.047a5.01 5.01 0 0 1-.079-.67l-.007-.257V7.607a5 5 0 0 1 5-5h8.786Zm-.704 4.23a1.556 1.556 0 1 1 0 3.112 1.556 1.556 0 0 1 0-3.112Z"></path><path d="M15.6 16.5h4.4v1.8h-4.4zM19.4 14.2l3.8 3.2-3.8 3.2z"></path></svg></button>';
+const DL_ACT_BTN_HTML = '<button type="button" class="slot-act" data-act="dl" data-tip="下载原图" aria-label="下载原图"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><polyline points="6 10 12 16 18 10"/><path d="M5 20h14"/></svg></button>';
+const PREVIEW_ACT_BTN_HTML = '<button type="button" class="slot-act" data-act="preview" data-tip="预览大图" aria-label="预览大图"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg></button>';
+const SLOT_ACTS_HTML = '<div class="slot-acts">' + REF_ACT_BTN_HTML + DL_ACT_BTN_HTML + '</div>';
 
 // 用作参考图：把生成图 URL 直接加入参考图相册（与文件上传同规则：文生图最多 1 张、达上限替换；
 // 模型不支持时由 pruneRefForSelection 静默移除，此时给警告提示；成功不提示）

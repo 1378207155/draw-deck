@@ -170,8 +170,12 @@ document.querySelectorAll('button[title]:not([aria-label])').forEach(function (b
         const loading = document.createElement('div');
         loading.className = 'img-loading';
         loading.innerHTML = genLoaderHTML();
-        el.appendChild(img);
-        el.appendChild(loading);
+        // 图片 + 加载覆盖层放进圆角裁剪层（卡片本身无 overflow:hidden，悬停气泡才能超出卡片）
+        const clip = document.createElement('div');
+        clip.className = 'gallery-img-clip';
+        clip.appendChild(img);
+        clip.appendChild(loading);
+        el.appendChild(clip);
         if (img.complete && img.naturalWidth > 0) {
           el.classList.add('loaded');   // 命中缓存：直接显示
         } else {
@@ -179,6 +183,18 @@ document.querySelectorAll('button[title]:not([aria-label])').forEach(function (b
           img.addEventListener('error', function () { el.classList.add('failed'); });   // 失败：回退极光渐变占位
         }
         el.addEventListener('click', function () { if (it.prompt) fillText(it.prompt); });
+        // 悬浮操作条（参考生成图片卡片）：图片加载后悬停显示「用作参考图」「预览大图」
+        const acts = document.createElement('div');
+        acts.className = 'slot-acts';
+        acts.innerHTML = REF_ACT_BTN_HTML + PREVIEW_ACT_BTN_HTML;
+        acts.addEventListener('click', function (e) {
+          const btn = e.target.closest ? e.target.closest('.slot-act') : null;
+          if (!btn) return;
+          e.stopPropagation();   // 不触发灵感卡片的填提示词
+          if (btn.dataset.act === 'ref') useAsRefImage(it.url);
+          else if (btn.dataset.act === 'preview') showLightbox(it.url, true);
+        });
+        el.appendChild(acts);
       });
     })
     .catch(function (e) { console.warn('灵感画廊加载失败（保持渐变占位）：', e); });

@@ -281,7 +281,7 @@
   .ref-view-grid::-webkit-scrollbar-thumb { background:#e5e7eb; border-radius:3px; }
   .ref-view-grid::-webkit-scrollbar-thumb:hover { background:#d1d5db; }
   .ref-view-item { position:relative; width:80px; height:100px; border-radius:6px; }
-  .ref-view-item img { width:100%; height:100%; object-fit:cover; border-radius:6px; border:1px solid #e5e7eb; background:#f3f4f6; display:block; }
+  .ref-view-item img { width:100%; height:100%; object-fit:cover; border-radius:6px; border:1px solid #e5e7eb; background:#f3f4f6; display:block; cursor:zoom-in; }
   .ref-view-item .delete-btn { top:-6px; right:-6px; }
   .ref-view-item:hover .delete-btn { opacity:1; transform:scale(1); }
   .ref-view-add { width:80px; height:100px; border-radius:6px; background:#f9fafb; border:1px dashed #d1d5db; display:flex; align-items:center; justify-content:center; color:#9ca3af; cursor:pointer; }
@@ -386,13 +386,15 @@
   #result .gallery { display:flex; flex-wrap:wrap; gap:20px; width:100%; padding:10px 5px; }
   /* 注意：不能用 backdrop-filter——Chromium 下它会令 box-shadow 忽略 border-radius，
      悬浮阴影渲染成矩形（生成卡片 .gen-slot 无此属性，阴影才是圆的）；图片已铺满卡片，毛玻璃本就不可见 */
-  #result .gallery-item { flex:1; min-width:200px; height:130px; border-radius:24px; cursor:pointer; position:relative; overflow:hidden;
+  #result .gallery-item { flex:1; min-width:200px; height:130px; border-radius:24px; cursor:pointer; position:relative;
     background:rgba(255,255,255,.15);
-    box-shadow:none; transition:transform .3s ease, box-shadow .3s ease; }
+    box-shadow:none; transition:transform .3s ease, box-shadow .3s ease; }   /* 不加 overflow:hidden：悬停气泡允许超出卡片；圆角裁剪由 .gallery-img-clip / ::before 接管 */
+  /* 图片 + 加载覆盖层的圆角裁剪层（卡片 hover 放大图片时不溢出圆角） */
+  #result .gallery-item .gallery-img-clip { position:absolute; inset:0; overflow:hidden; border-radius:24px; z-index:1; }
   /* 背后的极光色彩：inset:0 不超出卡片边界、无 filter/transform——
      150% 尺寸 + blur + hover 缩放在 flex 容器下会溢出卡片（overflow:hidden 裁剪不可靠），
      之前靠 .gallery 的 overflow 兜底裁剪，去掉滚动容器后会泄漏到卡片外 */
-  #result .gallery-item::before { content:''; position:absolute; inset:0; z-index:-1; opacity:.85; }
+  #result .gallery-item::before { content:''; position:absolute; inset:0; z-index:-1; opacity:.85; border-radius:24px; }
   #result .gallery-item.item-1::before { background:radial-gradient(circle at 20% 20%, #fbc2eb 0%, #a6c1ee 100%); }
   #result .gallery-item.item-2::before { background:radial-gradient(circle at 80% 20%, #a1c4fd 0%, #c2e9fb 100%); }
   #result .gallery-item.item-3::before { background:radial-gradient(circle at 50% 80%, #fcb69f 0%, #ffecd2 100%); }
@@ -588,6 +590,7 @@
     background:rgba(0,0,0,.55); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
     border-radius:10px; opacity:0; pointer-events:none; transition:opacity .2s ease; }
   .gen-slot.loaded:hover .slot-acts { opacity:1; pointer-events:auto; }
+  .gallery-item.loaded:hover .slot-acts { opacity:1; pointer-events:auto; }   /* 灵感画廊卡片同款：图片加载后悬停显示 */
   .slot-act { position:relative; width:28px; height:28px; display:grid; place-items:center; border:none; padding:0;
     background:transparent; color:#fff; border-radius:8px; cursor:pointer; transition:background .15s ease; font-family:inherit; }
   .slot-act:hover { background:rgba(255,255,255,.18); }

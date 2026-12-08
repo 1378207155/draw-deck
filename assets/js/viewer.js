@@ -118,6 +118,17 @@ function showLightbox(url, plain) {
   lightboxShow();
 }
 
+// 参考图大图：传入全部参考图 URL，多张可左右切换（仍为 plain 模式：无模型分组栏/下载按钮）
+function showRefLightbox(urls, url) {
+  _lbPlain = true;
+  _lbBatch = false;
+  _lbGroup = '';
+  _lbUrls = urls.slice();
+  _lbIdx = Math.max(0, _lbUrls.indexOf(url));
+  buildLbGroups();
+  lightboxShow();
+}
+
 // 批量结果大图：同一序号（源图）内可切换，不同序号间不切换
 function showBatchLightbox(url) {
   _lbPlain = false;
