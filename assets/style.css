@@ -118,7 +118,8 @@
   .prompt-field { position:relative; flex:1; min-width:0; }
   /* 字数：输入框内部右下角（textarea 是白底，计数也白底 + 圆角，压住文字也不糊） */
   .prompt-count { position:absolute; right:12px; bottom:6px; font-size:12px; line-height:1; color:var(--muted); background:#fff; padding:2px 5px; border-radius:8px; pointer-events:none; white-space:nowrap; z-index:1; }
-  .prompt-count.over { color:#dc2626; }
+  .prompt-count .pc-n { color:#f97316; }
+  .prompt-count .pc-l { color:#b3bac6; }   /* 「/上限 字符数」浅灰 */
   /* ---------- 即梦式大输入框（文生图）：无边框 textarea + 左下角工具条 + 圆形发送键 ---------- */
   .composer { background:#fff; border:1px solid var(--border); border-radius:16px; padding:14px 14px 10px; box-shadow:0 2px 12px rgba(16,24,40,.05); transition:border-color .2s ease, box-shadow .2s ease; }
   .composer:hover, .composer:focus-within { box-shadow:0 6px 20px rgba(16,24,40,.12); }
@@ -155,12 +156,18 @@
   /* 摘要文字随选中数/模式变化，固定最小宽度锁住按钮宽度，避免后面按钮跟着动 */
   #pickSummary { min-width:88px; }
   .cbtn-ico { width:32px; padding:0; justify-content:center; }
-  .cbtn-send { width:36px; height:36px; border-radius:50%; padding:0; display:inline-flex; align-items:center; justify-content:center; background:#FF6699; color:#fff; flex:none; box-shadow:0 4px 12px -2px rgba(255,102,153,.5); transition:transform .15s ease, box-shadow .15s ease, background .15s ease; }
+  .cbtn-send { width:36px; height:36px; border-radius:50%; padding:0; display:inline-flex; align-items:center; justify-content:center; background:#FF6699; color:#fff; flex:none; position:relative; box-shadow:0 4px 12px -2px rgba(255,102,153,.5); transition:transform .15s ease, box-shadow .15s ease, background .15s ease; }
   .cbtn-send:hover { transform:translateY(-1px); box-shadow:0 6px 16px -2px rgba(255,102,153,.55); opacity:1; }
   .cbtn-send:active { transform:translateY(0); }
   .cbtn-send:disabled { background:#e5e5e5; box-shadow:none; cursor:not-allowed; transform:none; }   /* 提示词为空：浅灰不可点（即梦同款） */
   #btnGen:disabled { background:#e5e5e5; box-shadow:none; }   /* 覆盖上方 #btnGen 全局粉底（ID 优先级更高） */
   .cbtn-send svg { width:18px; height:18px; }
+  /* 发送键悬停提示气泡（替代原生 title）：深色圆角白字，浮在按钮上方，悬停即显；无 data-tip 时不显示（可用态无提示） */
+  .cbtn-send[data-tip]::after { content:attr(data-tip); position:absolute; bottom:calc(100% + 10px); left:50%; transform:translateX(-50%) scale(.95);
+    background:#333; color:#fff; padding:8px 14px; border-radius:8px; font-size:14px; font-weight:500; line-height:1.2;
+    white-space:nowrap; width:max-content; opacity:0; visibility:hidden; transition:opacity .15s, transform .15s, visibility .15s;
+    pointer-events:none; z-index:9999; box-shadow:0 4px 12px rgba(0,0,0,.15); }
+  .cbtn-send[data-tip]:hover::after { opacity:1; visibility:visible; transform:translateX(-50%) scale(1); }
   /* 参考图 chip（输入框内顶部） */
   .ref-chip { display:flex; align-items:center; gap:10px; padding:8px 10px; margin-bottom:8px; background:#f6f8fb; border:1px solid var(--border); border-radius:12px; }
   .ref-chip-img { width:48px; height:48px; object-fit:cover; border-radius:8px; border:1px solid var(--border); flex:none; }
@@ -179,15 +186,18 @@
     display:flex; align-items:center; justify-content:center;
     color:#9ca3af; cursor:pointer;
     transform:rotate(-4deg); transition:all .3s;
+    margin-top:10px;   /* 与参考图卡片静止位对齐（album-stack margin-top:-10px + photo-item top:20px = 净下移 10px），两者距输入框顶边一致 */
   }
   .ref-empty:hover { transform:rotate(0) scale(1.05); background:#f0f2f5; color:#6b7280; }
 
-  /* 相册堆叠容器（负边距抵消 padding，不占布局宽度；右侧预留区只在悬浮展开时出现，常态不挡输入框文字） */
+  /* 相册堆叠容器（负边距抵消 padding，不占布局宽度；右侧预留区只在悬浮展开时出现，常态不挡输入框文字）。
+     margin-top 用 -10px（而非 -20px）：卡片静止顶边下移 10px，给 hover 上浮留出余量，
+     悬浮时卡片（含 ✕ 按钮）不会超出输入框顶边；margin 盒高度 120px = 文本域高度，输入框总高不变 */
   .album-stack {
     position:relative; width:70px; height:90px;
     box-sizing:content-box;   /* 参考代码按 content-box 算，覆盖全站 border-box */
     padding:20px 8px 30px 30px;
-    margin:-20px -8px -10px -30px;
+    margin:-10px -8px -10px -30px;
     z-index:20;
     transition:padding .35s cubic-bezier(.25,.8,.25,1), margin .35s cubic-bezier(.25,.8,.25,1);
   }
@@ -204,9 +214,10 @@
   }
   .photo-item img { width:100%; height:100%; object-fit:cover; border-radius:2px; display:block; pointer-events:none; background:#f3f4f6; }
 
-  /* 悬浮展开：横向铺开（覆盖在输入框上方，不推动布局） */
+  /* 悬浮展开：横向铺开（覆盖在输入框上方，不推动布局）；上浮 12px + 放大 1.08 ≈ 15.6px，
+     加上静止位下移的 10px 余量，卡片与 ✕ 按钮都不会超出输入框顶边 */
   .album-stack.is-expanded .photo-item { transform:translate(calc(var(--i) * 24px), -5px) rotate(var(--r)) scale(1); z-index:calc(var(--i) + 10); }
-  .album-stack.is-expanded .photo-item:hover { transform:translate(calc(var(--i) * 24px), -15px) scale(1.08) rotate(0deg) !important; z-index:100 !important; box-shadow:0 10px 20px rgba(0,0,0,.15); }
+  .album-stack.is-expanded .photo-item:hover { transform:translate(calc(var(--i) * 24px), -12px) scale(1.08) rotate(0deg) !important; z-index:100 !important; box-shadow:0 10px 20px rgba(0,0,0,.15); }
 
   /* 删除按钮 */
   .delete-btn {
@@ -226,14 +237,15 @@
     display:flex; align-items:center; justify-content:center;
     color:#fff; opacity:0; pointer-events:none; transition:opacity .2s;
   }
+  /* 「查看全部」提示气泡：放在卡片下方（上方空间不够，会飘出输入框顶边）；箭头朝上指向卡片 */
   .expand-card .tooltip {
-    position:absolute; top:-46px; left:50%; transform:translateX(-50%) scale(.9);
+    position:absolute; top:calc(100% + 14px); left:50%; transform:translateX(-50%) scale(.9);
     background:#333; color:#fff; padding:8px 16px; border-radius:8px;
     font-size:14px; font-weight:500; white-space:nowrap; width:max-content;
     opacity:0; visibility:hidden; transition:all .25s cubic-bezier(.25,.8,.25,1); pointer-events:none; z-index:9999;
     box-shadow:0 4px 12px rgba(0,0,0,.15);
   }
-  .expand-card .tooltip::after { content:''; position:absolute; top:100%; left:50%; transform:translateX(-50%); border-width:6px; border-style:solid; border-color:#333 transparent transparent transparent; }
+  .expand-card .tooltip::after { content:''; position:absolute; bottom:100%; left:50%; transform:translateX(-50%); border-width:6px; border-style:solid; border-color:transparent transparent #333 transparent; }
   .expand-card:hover .tooltip { opacity:1; visibility:visible; transform:translateX(-50%) scale(1); transition-delay:.4s; }
   .expand-card svg { width:20px; height:20px; }
   .album-stack.is-expanded .photo-item.is-replaced img { opacity:0; }
@@ -242,7 +254,7 @@
 
   /* 添加按钮（右下角小圆＋） */
   .add-btn {
-    position:absolute; left:80px; bottom:15px; width:36px; height:36px;
+    position:absolute; left:83px; bottom:18px; width:30px; height:30px;   /* 缩小版（原 36px @ left:80/bottom:15），圆心保持在卡片右下角原位 */
     background:#fff; border:none; border-radius:50%;
     display:flex; align-items:center; justify-content:center;
     color:#666; cursor:pointer; z-index:50; padding:0;
@@ -286,6 +298,31 @@
   .ref-view-item:hover .delete-btn { opacity:1; transform:scale(1); }
   .ref-view-add { width:80px; height:100px; border-radius:6px; background:#f9fafb; border:1px dashed #d1d5db; display:flex; align-items:center; justify-content:center; color:#9ca3af; cursor:pointer; }
   .ref-view-add:hover { background:#f3f4f6; border-color:#9ca3af; }
+
+  /* 参考图「＋」入口悬浮提示气泡（深色圆角，同「查看全部」气泡风格；文字取 data-tip；小圆＋按钮不显示） */
+  .ref-empty, .ref-view-add { position:relative; }
+  .ref-empty::after, .ref-view-add::after {
+    content:attr(data-tip); position:absolute; left:50%;
+    background:#333; color:#fff; padding:8px 16px; border-radius:8px;
+    font-size:14px; font-weight:500; white-space:nowrap; width:max-content;
+    opacity:0; visibility:hidden; transition:all .25s cubic-bezier(.25,.8,.25,1); pointer-events:none; z-index:100;
+    box-shadow:0 4px 12px rgba(0,0,0,.15);
+  }
+  .ref-empty::before, .ref-view-add::before {
+    content:''; position:absolute; left:50%; transform:translateX(-50%);
+    border:6px solid transparent;
+    opacity:0; visibility:hidden; transition:all .25s cubic-bezier(.25,.8,.25,1); pointer-events:none; z-index:100;
+  }
+  /* 空状态卡片：气泡在卡片上方（composer 无 overflow 裁剪，可超出输入框顶边） */
+  .ref-empty::after { bottom:calc(100% + 10px); transform:translateX(-50%) translateY(4px); }
+  .ref-empty::before { bottom:calc(100% + 4px); border-top-color:#333; }
+  .ref-empty:hover::after { opacity:1; visibility:visible; transform:translateX(-50%) translateY(0); }
+  .ref-empty:hover::before { opacity:1; visibility:visible; }
+  /* 「查看全部」网格内的＋卡片：气泡放下方（网格顶部是滚动容器，上方会被裁剪） */
+  .ref-view-add::after { top:calc(100% + 10px); transform:translateX(-50%) translateY(-4px); }
+  .ref-view-add::before { top:calc(100% + 4px); border-bottom-color:#333; }
+  .ref-view-add:hover::after { opacity:1; visibility:visible; transform:translateX(-50%) translateY(0); }
+  .ref-view-add:hover::before { opacity:1; visibility:visible; }
 
   /* 创作类型（文生图 / 图生图）按钮 + 弹层 */
   .cbtn-mode { font-weight:500; }

@@ -804,8 +804,8 @@ function updateBtn() {
   if (_genMode === 'i2i') {
     const hasRef = (function () { try { return refImages.length > 0; } catch (e) { return false; } })();
     btn.disabled = !hasRef;
-    if (!hasRef) { btn.title = '请先添加参考图'; return; }
-    btn.title = '生成（Enter 发送）';
+    if (!hasRef) { btn.setAttribute('data-tip', '请先添加参考图'); return; }
+    btn.removeAttribute('data-tip');   // 可用态不显示提示
     btn.innerHTML = ARROW;
     return;
   }
@@ -813,8 +813,8 @@ function updateBtn() {
   const ta = document.getElementById('prompt');
   const hasText = !!(ta && ta.value.trim());
   btn.disabled = !hasText;
-  if (!hasText) { btn.title = '请先输入提示词'; return; }
-  btn.title = '生成（Enter 发送）';
+  if (!hasText) { btn.setAttribute('data-tip', '请输入提示词'); return; }
+  btn.removeAttribute('data-tip');   // 可用态不显示提示
   btn.innerHTML = ARROW;
 }
 updateBtn();

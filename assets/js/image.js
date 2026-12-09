@@ -71,14 +71,15 @@ function updatePromptCount() {
     const L = promptLimitFor(mk);
     if (L && (limit === null || L < limit)) limit = L;
   });
-  if (limit) {
-    const over = n > limit;
-    c.textContent = over ? (n + ' / ' + limit + '（超出会截断）') : (n + ' / ' + limit);
-    c.classList.toggle('over', over);
+  const over = !!(limit && n > limit);
+  // 正常不显示字数，只有超出上限才显示（无限制的模型永远不会超出，始终隐藏）
+  // 样式：当前字数橙色，「/上限 字符数」灰色，如 9012/9000 字符数
+  c.style.display = over ? '' : 'none';
+  if (over) {
+    c.innerHTML = '<span class="pc-n">' + n + '</span><span class="pc-l">/' + limit + ' 字符数</span>';
     c.title = '超过上限时只截断对应模型的请求，其他模型不受影响';
   } else {
-    c.textContent = n + ' 字符（无限制）';
-    c.classList.remove('over');
+    c.innerHTML = '';
     c.title = '';
   }
 }
@@ -460,7 +461,7 @@ async function generate() {
   err.innerText = '';
   // 圆形主键切换为停止键（方块图标，不再禁用——要点它能停）
   btn.innerHTML = STOP_ICON;
-  btn.title = '停止生成';
+  btn.setAttribute('data-tip', '停止生成');
   window._stopGen = false;
   _genAbort = new AbortController();
 
@@ -709,7 +710,7 @@ function renderRefGrid() {
   let html = refImages.map(function (item, index) {
     return '<div class="ref-view-item"><img src="' + item.url + '" alt="参考图 ' + (index + 1) + '"><button type="button" class="delete-btn" aria-label="移除" onclick="removeRefImage(' + index + ')">✕</button></div>';
   }).join('');
-  html += '<div class="ref-view-add" role="button" tabindex="0" aria-label="添加参考图" onclick="triggerRefAdd()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();triggerRefAdd();}"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></div>';
+  html += '<div class="ref-view-add" role="button" tabindex="0" aria-label="添加参考图" data-tip="上传参考内容" onclick="triggerRefAdd()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();triggerRefAdd();}"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></div>';
   body.innerHTML = html;
   // 点击图片预览大图（多张参考图可左右切换）；✕ 删除按钮独立，不受影响
   body.querySelectorAll('.ref-view-item img').forEach(function (img, i) {
@@ -732,6 +733,7 @@ function renderRefThumbs() {
     ph.setAttribute('role', 'button');
     ph.setAttribute('tabindex', '0');
     ph.setAttribute('aria-label', '添加参考图');
+    ph.setAttribute('data-tip', '上传参考内容');
     ph.onclick = triggerRefAdd;
     ph.onkeydown = function (ev) {
       if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); triggerRefAdd(); }
@@ -799,7 +801,7 @@ function renderRefThumbs() {
   addBtn.className = 'add-btn';
   addBtn.setAttribute('aria-label', '继续添加参考图');
   addBtn.onclick = function (ev) { ev.stopPropagation(); triggerRefAdd(); };
-  addBtn.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>');
+  addBtn.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>');
   stack.appendChild(addBtn);
 
   box.appendChild(stack);

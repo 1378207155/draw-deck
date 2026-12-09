@@ -78,7 +78,7 @@
           <div class="typewriter-placeholder" aria-hidden="true">
             <span id="typeText"></span><span class="tw-cursor"></span>
           </div>
-          <span class="prompt-count" id="promptCountZh">0 字符（无限制）</span>
+          <span class="prompt-count" id="promptCountZh" style="display:none"></span>
         </div>
         </div>
         <div class="ref-view-expanded" id="refViewExpanded" hidden>
@@ -104,7 +104,7 @@
           </div>
           <div class="composer-acts">
             <!-- 主键：空闲=生成（上箭头），生成中=停止（方块），点击由 composerMainBtn 分发 -->
-            <button type="button" id="btnGen" class="cbtn-send" disabled onclick="composerMainBtn()" title="请先输入提示词"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
+            <button type="button" id="btnGen" class="cbtn-send" disabled onclick="composerMainBtn()" data-tip="请输入提示词"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
           </div>
         </div>
         <input type="file" id="refFile" accept="image/*" hidden>
