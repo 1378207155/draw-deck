@@ -39,7 +39,7 @@ function sizeLabel(v) {
   return w + '×' + h + '（' + ratio + ' ' + orient + '）';
 }
 
-const TAB_HASHES = ['image', 'video', 'keys'];   // 标签 ↔ URL hash（刷新保持当前标签用）
+const TAB_HASHES = ['image', 'video', 'keys', 'docs'];   // 标签 ↔ URL hash（刷新保持当前标签用）
 function switchTab(i, el) {
   document.querySelectorAll('.nav-item').forEach(t => t.classList.remove('active'));
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('show'));

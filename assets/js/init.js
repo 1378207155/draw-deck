@@ -66,8 +66,8 @@ try { localStorage.removeItem('prompt_state'); } catch (e) {}   // 提示词不�
     item.addEventListener('click', function () { item.classList.add('tip-off'); });
   });
 
-  // 快捷键：Ctrl/Cmd+B 折叠；I / V / K 切标签（输入框内不生效）
-  const KEY_MAP = { I: 0, V: 1, K: 2 };
+  // 快捷键：Ctrl/Cmd+B 折叠；I / V / K / D 切标签（输入框内不生效）
+  const KEY_MAP = { I: 0, V: 1, K: 2, D: 3 };
   window.addEventListener('keydown', function (e) {
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
