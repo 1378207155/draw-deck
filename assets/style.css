@@ -1,5 +1,6 @@
   :root { --bg:#f6f7f9; --card:#ffffff; --border:#e3e6eb; --text:#1f2430; --muted:#647086; --accent:#4f46e5; --accent2:#0e7490; --prompt-text:#8f7381; --sidebar-w:208px; }
   * { box-sizing:border-box; margin:0; padding:0; }
+  .svg-defs { position:absolute; width:0; height:0; overflow:hidden; }   /* SVG sprite 容器（隐藏，仅作符号定义） */
   html { scrollbar-gutter: stable; }
   body { font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; color:var(--text); min-height:100vh; padding:24px;
     background:
@@ -375,45 +376,45 @@
   .check input { width:auto; }
   #result { margin-top:18px; }
   /* ---------- 聊天式生成展示（仅文生图面板）：不漏底滚动模式（与示例同构） ----------
-     #panel0 = 视口钉定的【全宽】滚动容器（top:0 → bottom:16px，与输入框底边平齐），
+     #panel-image = 视口钉定的【全宽】滚动容器（top:0 → bottom:16px，与输入框底边平齐），
      滚动条贴页面右缘（示例 .chat-scroll-area 即 width:100% 全宽滚动区）；
-     玻璃层 = #panel0::before（position:fixed 静止层，max 1000px 居中、底边与输入框底边平齐，
+     玻璃层 = #panel-image::before（position:fixed 静止层，max 1000px 居中、底边与输入框底边平齐，
      对应示例 .main-content::before）；内容（.card）在滚动容器内居中随内容滚动，玻璃静止。
      内容滚动范围物理止于输入框底边：最多滚到输入框后面（白底不透明盖住），
      底部 16px 缝隙永远只露页面背景，物理上不可能漏字；body 不滚、无需 JS 裁剪。 */
   /* 文生图标签：body 顶部 padding 归 0（:has 直接看当前面板，首帧即生效，无需 JS 同步）；
      同时取消 html 的滚动条预留槽（scrollbar-gutter:stable 会空出 15px），
      让全宽滚动容器右缘贴住视口真正的右边缘，滚动条才能「贴合页面右边」 */
-  body:has(#panel0.show) { padding-top:0; }
-  html:has(#panel0.show) { scrollbar-gutter:auto; }
+  body:has(#panel-image.show) { padding-top:0; }
+  html:has(#panel-image.show) { scrollbar-gutter:auto; }
   /* 全宽滚动容器：左右贴页面边缘 → 滚动条贴页面右边；bottom:16px 与输入框底边平齐 */
-  #panel0 { position:fixed; top:0; bottom:16px; left:0; right:0; overflow-y:auto; scroll-behavior:smooth; overscroll-behavior:contain; }
+  #panel-image { position:fixed; top:0; bottom:16px; left:0; right:0; overflow-y:auto; scroll-behavior:smooth; overscroll-behavior:contain; }
   /* 玻璃层（静止不随内容滚）：与输入框同宽同位（max 1000px、左右各 24px、底边离视口底 16px）；
      z-index:-1 压到内容之下、页面背景之上；pointer-events:none 不挡交互 */
-  #panel0::before { content:""; position:fixed; top:0; bottom:16px; left:50%; transform:translateX(-50%);
+  #panel-image::before { content:""; position:fixed; top:0; bottom:16px; left:50%; transform:translateX(-50%);
     width:min(1000px, calc(100% - 48px));
     background:color-mix(in srgb, var(--card) 10%, transparent);
     backdrop-filter:blur(5px); -webkit-backdrop-filter:blur(5px);
     z-index:-1; pointer-events:none; }
   /* 内容包装器（对应示例 .chat-content-wrapper）：滚动容器内居中，宽度公式与输入框/.wrap 一致
      （max 1000px、左右各 24px）；min-height:100% 让内容区始终铺满到输入框底边 */
-  #panel0 .card { width:min(1000px, calc(100% - 48px)); margin:0 auto; min-height:100%;
+  #panel-image .card { width:min(1000px, calc(100% - 48px)); margin:0 auto; min-height:100%;
     display:flex; flex-direction:column;
     background:none; border:none; border-radius:0; box-shadow:none; padding:0;
     backdrop-filter:none; -webkit-backdrop-filter:none; }
   /* 滚动条：即梦同款（14px 透明轨道 + 6px 圆角滑块，悬停加深），贴页面右缘。
      注意 Chrome 121+ 支持 scrollbar-width 后会忽略 ::-webkit-scrollbar-*，标准属性只给 Firefox */
-  #panel0::-webkit-scrollbar { width:14px; }
-  #panel0::-webkit-scrollbar-track { background:transparent; }
-  #panel0::-webkit-scrollbar-thumb { background-color:rgba(0,0,0,.1); border-radius:10px;
+  #panel-image::-webkit-scrollbar { width:14px; }
+  #panel-image::-webkit-scrollbar-track { background:transparent; }
+  #panel-image::-webkit-scrollbar-thumb { background-color:rgba(0,0,0,.1); border-radius:10px;
     border:4px solid transparent; background-clip:padding-box; transition:background-color .2s; }
-  #panel0:hover::-webkit-scrollbar-thumb { background-color:rgba(0,0,0,.3); }
+  #panel-image:hover::-webkit-scrollbar-thumb { background-color:rgba(0,0,0,.3); }
   @supports (-moz-appearance: none) {
-    #panel0 { scrollbar-width:thin; scrollbar-color:rgba(0,0,0,.15) transparent; }
+    #panel-image { scrollbar-width:thin; scrollbar-color:rgba(0,0,0,.15) transparent; }
   }
   /* 底部留白给固定输入框留位：最后一条消息能滚到输入框正上方。
      实际值由 init.js 按输入框实测高度动态写入（输入框会随工具条换行变高），240px 仅作无 JS 兜底 */
-  #panel0 #result { order:1; flex:1 0 auto; margin:0; padding:16px 20px 240px; }
+  #panel-image #result { order:1; flex:1 0 auto; margin:0; padding:16px 20px 240px; }
   /* ---------- 空状态：灵感引导区（标题 + 副标题 + 极光灵感卡）；有消息后隐藏 ---------- */
   #result .hero-section { width:100%; max-width:900px; margin:0 auto; display:flex; flex-direction:column; align-items:center; gap:12px; padding-top:24px; }
   #result .hero-title { font-size:34px; font-weight:800; letter-spacing:2px; background:linear-gradient(135deg, #ff8da1 0%, #d65f85 100%); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; color:transparent; }
@@ -450,10 +451,10 @@
   #result .gallery-item.failed .img-loading { opacity:0; visibility:hidden; }
   /* 出现消息后隐藏灵感引导区 */
   #result:has(.chat-msg) .hero-section { display:none; }
-  #panel0 #err { order:2; flex:none; padding:0 20px; }
+  #panel-image #err { order:2; flex:none; padding:0 20px; }
   /* 输入框（保持原样）：position:fixed 钉在视口底部（bottom:16px 悬浮缝隙）；宽度与 .wrap 一致（max 1000px、左右各 24px）→ 与消息区同宽、两边不留白。
      不漏底：滚动容器（玻璃卡）底边与本输入框底边平齐，内容物理上滚不进底部缝隙 */
-  #panel0 .composer { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); width:min(1000px, calc(100% - 48px)); z-index:50; }
+  #panel-image .composer { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); width:min(1000px, calc(100% - 48px)); z-index:50; }
   /* 回到底部（示例同款）：毛玻璃胶囊，滚离底部时淡入；right/bottom 由 init.js 计算
      （右缘对齐内容列内侧 12px、底部 = 输入框顶边上方 12px，跟随输入框高度） */
   .scroll-bottom-btn { position:fixed; z-index:49; height:32px; padding:0 14px; border-radius:16px;
@@ -600,7 +601,7 @@
   .done-note.stop { background:rgba(107,114,128,.06); border-color:rgba(107,114,128,.16); border-left:3px solid #9ca3af; color:#4b5563; }
   .done-note.stop::before { content:'■'; background:#9ca3af; font-size:9px; }
   .prompt-lib { border:1px solid var(--border); border-radius:8px; padding:8px 10px; background:#fafbfc; }
-  .lib-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
+  .lib-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
   .lib-list { max-height:200px; overflow-y:auto; display:flex; flex-direction:column; gap:4px; padding-right:8px; overscroll-behavior:contain; }
   .lib-item { display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px; background:#fff; border:1px solid var(--border); cursor:pointer; }
   .lib-item:hover { border-color:var(--accent); }
@@ -872,7 +873,7 @@
   .key-input { margin-bottom:14px; }
   .key-input-tight { margin-bottom:8px; }
 
-  /* ===== 模型文档页（panel3）：每个模型的官方文档 / 模型页链接 ===== */
+  /* ===== 模型文档页（panel-docs）：每个模型的官方文档 / 模型页链接 ===== */
   .docs-card { max-width:760px; margin:0 auto; }
   .docs-head { margin-bottom:18px; }
   .docs-title { font-size:18px; font-weight:700; color:var(--text); margin-bottom:6px; }
@@ -891,3 +892,15 @@
     .docs-row { flex-wrap:wrap; gap:6px 10px; }
     .docs-id { order:3; flex-basis:100%; }
   }
+
+  /* ===== 结构优化：原 HTML 内联 style="" 下沉为语义类（display 状态仍由 JS 内联切换） ===== */
+  .dropzone-tight { padding:14px; margin-bottom:12px; }            /* 视频角色参考图 dropzone 紧缩版 */
+  .v-ref-preview-row { align-items:center; justify-content:center; gap:10px; }  /* 参考图预览行布局；display 由 applyVideoRef 控制 */
+  .dz-thumb-lg { width:64px; height:64px; cursor:zoom-in; }        /* 视频角色参考图缩略图（覆盖 .dz-thumb 的 48px） */
+  .v-state { margin-top:10px; }                                    /* 视频状态提示（覆盖 .hint 的 8px） */
+  .size-hint { font-size:12px; color:#ca8a04; margin-top:6px; line-height:1.5; }  /* 生成设置里的黄色提示；display 由 updateSizeHint 控制 */
+  .lib-note { font-size:12px; color:var(--muted); }
+  .lib-clear { font-size:12px; color:#dc2626; }
+  .mt-12 { margin-top:12px; }
+  .mt-14 { margin-top:14px; }
+  .mt-16 { margin-top:16px; }

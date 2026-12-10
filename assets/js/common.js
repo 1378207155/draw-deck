@@ -39,14 +39,16 @@ function sizeLabel(v) {
   return w + '×' + h + '（' + ratio + ' ' + orient + '）';
 }
 
-const TAB_HASHES = ['image', 'video', 'keys', 'docs'];   // 标签 ↔ URL hash（刷新保持当前标签用）
-function switchTab(i, el) {
+const TAB_KEYS = ['image', 'video', 'keys', 'docs'];   // 标签 key ↔ 面板 id（panel-<key>）/ URL hash
+function switchTab(key, el) {
   document.querySelectorAll('.nav-item').forEach(t => t.classList.remove('active'));
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('show'));
-  (el || document.querySelectorAll('.nav-item')[i]).classList.add('active');
-  document.getElementById('panel'+i).classList.add('show');
+  const item = el || document.querySelector('.nav-item[data-key="' + key + '"]');
+  if (item) item.classList.add('active');
+  const panel = document.getElementById('panel-' + key);
+  if (panel) panel.classList.add('show');
   // 同步 URL hash（replaceState 不产生历史记录）：刷新后停留在当前标签
-  try { history.replaceState(null, '', '#' + TAB_HASHES[i]); } catch (e) {}
+  try { history.replaceState(null, '', '#' + key); } catch (e) {}
 }
 
 // ---------- 会话状态持久化（刷新不丢：提示词 / 模型勾选 / 尺寸 / 数量 / 反推模型） ----------
@@ -242,10 +244,10 @@ window.addEventListener('scroll', function (e) {   // 页面滚动时关闭（�
 }, true);
 window.addEventListener('resize', closeAllDrops);
 
-// 文生图面板：把消息区滚到底部。#panel0 是视口钉定的全宽内部滚动容器（body 不滚），
-// 滚到底要作用在 #panel0 本身；image.js / batch.js 追加新消息后用它显示最新消息
+// 文生图面板：把消息区滚到底部。#panel-image 是视口钉定的全宽内部滚动容器（body 不滚），
+// 滚到底要作用在 #panel-image 本身；image.js / batch.js 追加新消息后用它显示最新消息
 function scrollImagePanelToBottom() {
-  const panel = document.getElementById('panel0');
+  const panel = document.getElementById('panel-image');
   if (panel) panel.scrollTo({ top: panel.scrollHeight, behavior: 'smooth' });
 }
 

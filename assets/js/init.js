@@ -1,8 +1,8 @@
 // 从 URL hash 恢复标签（刷新保持当前标签，不用 localStorage）
 (function () {
   const fromHash = function () {
-    const i = TAB_HASHES.indexOf((location.hash || '').replace('#', ''));
-    if (i >= 0) switchTab(i);
+    const key = (location.hash || '').replace('#', '');
+    if (TAB_KEYS.indexOf(key) >= 0) switchTab(key);
   };
   fromHash();
   window.addEventListener('hashchange', fromHash);
@@ -67,7 +67,7 @@ try { localStorage.removeItem('prompt_state'); } catch (e) {}   // 提示词不�
   });
 
   // 快捷键：Ctrl/Cmd+B 折叠；I / V / K / D 切标签（输入框内不生效）
-  const KEY_MAP = { I: 0, V: 1, K: 2, D: 3 };
+  const KEY_MAP = { I: 'image', V: 'video', K: 'keys', D: 'docs' };
   window.addEventListener('keydown', function (e) {
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -75,8 +75,8 @@ try { localStorage.removeItem('prompt_state'); } catch (e) {}   // 提示词不�
       e.preventDefault(); window.toggleSidebar(); return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const idx = KEY_MAP[e.key.toUpperCase()];
-    if (typeof idx === 'number') switchTab(idx);
+    const key = KEY_MAP[e.key.toUpperCase()];
+    if (key) switchTab(key);
   });
 })();
 
@@ -95,7 +95,7 @@ document.querySelectorAll('button[title]:not([aria-label])').forEach(function (b
 });
 
 // ---------- 文生图：不漏底滚动模式 + 底部留白跟随输入框实际高度 ----------
-// 滚动容器（#panel0，全宽、视口钉定）底边与输入框底边平齐（均离视口底 16px）：
+// 滚动容器（#panel-image，全宽、视口钉定）底边与输入框底边平齐（均离视口底 16px）：
 // 内容滚动范围物理上止于输入框底边，最多滚到输入框后面（白底不透明直接盖住），
 // 底部 16px 缝隙永远只露页面背景——无需 clip-path / JS 裁剪（旧版页面级滚动 + JS clip 已移除）。
 // 底部留白必须跟随输入框实际高度：输入框高度会随工具条换行变化（桌面约 188px、窄屏约 252px+），
@@ -117,7 +117,7 @@ document.querySelectorAll('button[title]:not([aria-label])').forEach(function (b
 // ---------- 回到底部（示例同款）：滚离底部 >10px 时显示，点击平滑回到底部 ----------
 // 位置由 JS 计算：右缘 = 内容列右缘内侧 12px（内容列与输入框同宽同位），底部 = 输入框顶边上方 12px
 (function () {
-  const panel = document.getElementById('panel0');
+  const panel = document.getElementById('panel-image');
   const btn = document.getElementById('scrollBottomBtn');
   const composer = document.getElementById('composer');
   if (!panel || !btn || !composer) return;
