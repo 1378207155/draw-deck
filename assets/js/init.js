@@ -199,3 +199,89 @@ document.querySelectorAll('button[title]:not([aria-label])').forEach(function (b
     })
     .catch(function (e) { console.warn('灵感画廊加载失败（保持渐变占位）：', e); });
 })();
+
+// ---------- 事件委托：data-action 中央分发（替代内联 onclick） ----------
+// HTML / JS 模板里用 data-action="动作名" 声明，参数走 data-*（key/mode/index/idx/id/mk/i/on/url）。
+// 单一 document 级 click 监听，按 closest('[data-action]') 找到最近的触发元素后分发，动态渲染的元素也自动生效。
+// 处理器签名 fn(el, event)：el = 带 data-action 的元素；event = 原生事件（遮罩关闭比对该元素时用）。
+const ACTIONS = {
+  // 标签 / 导航
+  'switch-tab':           function (el) { switchTab(el.dataset.key); },
+  'open-github':          function () { window.open('https://github.com/1378207155/draw-deck', '_blank', 'noopener'); },
+  // 参考图（图生图 / 文生图通用）
+  'clear-ref-images':     function () { clearRefImages(); },
+  'collapse-ref-view':    function () { toggleRefView(false); },
+  'add-ref':              function () { triggerRefAdd(); },
+  'remove-ref':           function (el) { removeRefImage(parseInt(el.dataset.index, 10)); },
+  // 文生图工具栏
+  'open-mode-picker':     function () { openModePicker(); },
+  'open-model-picker':    function () { openModelPicker(); },
+  'open-size-settings':   function () { openSizeSettings(); },
+  'open-count-picker':    function () { openCountPicker(); },
+  'open-desc-picker':     function () { openDescModelPicker(); },
+  'open-prompt-lib':      function () { openPromptLib(); },
+  'composer-submit':      function () { composerMainBtn(); },
+  'set-mode':             function (el) { setMode(el.dataset.mode); },
+  // 视频面板
+  'open-video-picker':    function () { openVideoPicker(); },
+  'open-char-picker':     function () { openCharPicker(); },
+  'pick-ref-file':        function () { pickRefFile(); },
+  'preview-video-ref':    function () { previewVideoRef(); },
+  'clear-video-ref':      function () { clearVideoRefImage(); },
+  'reset-video':          function () { resetVideoPanel(); },
+  'add-video-scene':      function () { addVideoScene(); },
+  'open-video-settings':  function () { openVideoSettings(); },
+  'gen-video':            function () { genVideo(); },
+  'download-all-videos':  function () { downloadAllVideos(); },
+  'stop-video':           function () { stopVideo(); },
+  'remove-video-scene':   function (el) { removeVideoScene(parseInt(el.dataset.id, 10)); },
+  'download-video':       function (el) { if (el.dataset.url) downloadVideo(el.dataset.url); },
+  'gen-char-sheet':       function () { genCharSheet(); },
+  // 灯箱
+  'lb-prev':              function () { prevImage(); },
+  'lb-next':              function () { nextImage(); },
+  'lb-download':          function () { downloadCurrentImage(); },
+  'lb-zoom-out':          function () { lbZoomBy(-1); },
+  'lb-zoom-reset':        function () { lbZoomReset(); },
+  'lb-zoom-in':           function () { lbZoomBy(1); },
+  'lb-fullscreen':        function () { toggleLbFullscreen(); },
+  'lb-close':             function () { closeLightbox(); },
+  // 各弹层关闭（入口：✕ / 「✅ 完成」）
+  'close-model-picker':   function () { closeModelPicker(); },
+  'close-video-picker':   function () { closeVideoPicker(); },
+  'close-char-picker':    function () { closeCharPicker(); },
+  'close-size-settings':  function () { closeSizeSettings(); },
+  'close-desc-picker':    function () { closeDescModelPicker(); },
+  'close-prompt-lib':     function () { closePromptLib(); },
+  'close-video-settings': function () { closeVideoSettings(); },
+  // 弹层遮罩：仅点在遮罩本身（target === 遮罩元素）时关闭；按弹层 id 找到对应关闭函数
+  'close-on-backdrop':    function (el, e) {
+    if (e.target !== el) return;
+    const closeBy = { videoPicker: closeVideoPicker, charPicker: closeCharPicker, descModelPicker: closeDescModelPicker, videoSettings: closeVideoSettings };
+    const fn = closeBy[el.id];
+    if (fn) fn();
+  },
+  // 模型 / 提示词库勾选
+  'check-all-models':       function (el) { checkAllModels(el.dataset.on === 'true'); },
+  'check-all-video-models': function (el) { checkAllVideoModels(el.dataset.on === 'true'); },
+  'clear-lib':              function () { clearLib(); },
+  'use-prompt':             function (el) { usePrompt(parseInt(el.dataset.idx, 10)); },
+  'remove-lib':             function (el) { removeFromLib(parseInt(el.dataset.idx, 10)); },
+  // 动态生成内容（JS 模板渲染，走委托无需单独绑定）
+  'show-lightbox':   function (el) { showLightbox(el.dataset.full); },
+  'retry-slot':      function (el) { retrySlot(el.dataset.mk, parseInt(el.dataset.i, 10)); },
+};
+
+function runActionFromEvent(e) {
+  const el = e.target && e.target.closest ? e.target.closest('[data-action]') : null;
+  if (!el) return;
+  const fn = ACTIONS[el.getAttribute('data-action')];
+  if (typeof fn === 'function') fn(el, e);
+}
+document.addEventListener('click', runActionFromEvent);
+
+// 灯箱大图：点图不关闭灯箱（原内联 event.stopPropagation；document 级委托太晚，故直接绑到大图元素上）
+(function () {
+  const img = document.getElementById('lightboxImg');
+  if (img) img.addEventListener('click', function (e) { e.stopPropagation(); });
+})();

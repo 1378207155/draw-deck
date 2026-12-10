@@ -379,14 +379,14 @@ const DL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 function renderSlot(i, url, ratio) {
   return imgBoxOpen(ratio) +
     '<div class="img-loading">' + genLoaderHTML() + '</div>' +
-    '<img src="' + imgUrl(url, 'grid') + '" alt="生成结果 ' + (i+1) + '" decoding="async" onload="imgLoaded(this)" onerror="imgFailed(this)" onclick="showLightbox(this.dataset.full)" data-full="' + url + '">' +
+    '<img src="' + imgUrl(url, 'grid') + '" alt="生成结果 ' + (i+1) + '" decoding="async" onload="imgLoaded(this)" onerror="imgFailed(this)" data-action="show-lightbox" data-full="' + url + '">' +
   '</div>';
 }
 
 function renderFail(mk, i, e) {
   return '<div class="slot-loading err">' +
     '<div class="slot-actions fail-actions">' +
-      '<button class="ghost" onclick="retrySlot(\'' + mk + '\',' + i + ')">' +
+      '<button class="ghost" data-action="retry-slot" data-mk="' + mk + '" data-i="' + i + '">' +
         '<svg class="retry-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>' +
         '重试' +
       '</button>' +
@@ -708,9 +708,9 @@ function renderRefGrid() {
   const body = document.getElementById('refGridBody');
   if (!body) return;
   let html = refImages.map(function (item, index) {
-    return '<div class="ref-view-item"><img src="' + item.url + '" alt="参考图 ' + (index + 1) + '"><button type="button" class="delete-btn" aria-label="移除" onclick="removeRefImage(' + index + ')">✕</button></div>';
+    return '<div class="ref-view-item"><img src="' + item.url + '" alt="参考图 ' + (index + 1) + '"><button type="button" class="delete-btn" aria-label="移除" data-action="remove-ref" data-index="' + index + '">✕</button></div>';
   }).join('');
-  html += '<div class="ref-view-add" role="button" tabindex="0" aria-label="添加参考图" data-tip="上传参考内容" onclick="triggerRefAdd()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();triggerRefAdd();}"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></div>';
+  html += '<div class="ref-view-add" role="button" tabindex="0" aria-label="添加参考图" data-tip="上传参考内容" data-action="add-ref" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();triggerRefAdd();}"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></div>';
   body.innerHTML = html;
   // 点击图片预览大图（多张参考图可左右切换）；✕ 删除按钮独立，不受影响
   body.querySelectorAll('.ref-view-item img').forEach(function (img, i) {
@@ -921,8 +921,8 @@ function renderLib() {
     const row = document.createElement('div');
     row.className = 'lib-item';
     row.innerHTML =
-      '<span class="lib-text" title="' + (item.zh || item.text).replace(/"/g,'&quot;').replace(/</g,'&lt;') + '（点击填入提示词）" onclick="usePrompt(' + idx + ')">' + (item.zh || item.text).replace(/</g,'&lt;') + '</span>' +
-      '<span class="lib-del" onclick="removeFromLib(' + idx + ')">✕</span>';
+      '<span class="lib-text" title="' + (item.zh || item.text).replace(/"/g,'&quot;').replace(/</g,'&lt;') + '（点击填入提示词）" data-action="use-prompt" data-idx="' + idx + '">' + (item.zh || item.text).replace(/</g,'&lt;') + '</span>' +
+      '<span class="lib-del" data-action="remove-lib" data-idx="' + idx + '">✕</span>';
     list.appendChild(row);
   });
   // 缺中文版（或中文版不是真中文，如历史记录把英文原文误存进 zh）的记录：补中文，完成后原地更新并写回

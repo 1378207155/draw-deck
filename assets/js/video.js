@@ -212,7 +212,7 @@ function addVideoScene(prompt) {
   scene.dataset.sceneId = id;
   scene.innerHTML = '<div class="v-scene-head">' +
     '<span class="v-scene-title">场景 <i data-role="idx"></i></span>' +
-    '<button type="button" class="v-scene-del" onclick="removeVideoScene(' + id + ')" title="删除此场景">×</button>' +
+    '<button type="button" class="v-scene-del" data-action="remove-video-scene" data-id="' + id + '" title="删除此场景">×</button>' +
     '</div>' +
     '<textarea class="v-scene-prompt" placeholder="描述这个场景的画面、动作、运镜…"></textarea>';
   const ta = scene.querySelector('textarea');
@@ -567,7 +567,7 @@ function renderSceneVideo(url) {
   const full = /^https?:\/\//.test(url) ? url : (location.origin + url.replace(/^\//, ''));
   return '<video src="' + full + '" controls autoplay loop muted></video>' +
     '<div class="scene-actions">' +
-      '<button class="btn-dl" onclick="downloadVideo(\'' + full.replace(/'/g, "\\'") + '\')">' + DL_ICON + '下载</button>' +
+      '<button class="btn-dl" data-action="download-video" data-url="' + full.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;') + '">' + DL_ICON + '下载</button>' +
     '</div>';
 }
 
