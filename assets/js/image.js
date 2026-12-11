@@ -445,7 +445,7 @@ async function generate() {
     prompt = prompt.replace(/[,.，。]+$/, '') + ', masterpiece, best quality, highly detailed';
   }
 
-  const size = document.getElementById('size').value;
+  const size = currentSize();
   const btn = document.getElementById('btnGen');
   const err = document.getElementById('err');
   const result = document.getElementById('result');
@@ -466,7 +466,7 @@ async function generate() {
   _genAbort = new AbortController();
 
   // 一次性生成多张，串行避免速率限制，先生成先展示
-  const TOTAL = Math.max(1, parseInt(document.getElementById('count').value, 10) || 1);
+  const TOTAL = Math.max(1, _countSel || 1);
   const secs = {};
   // 聊天式：每次生成追加一条消息（提示词 + 图片网格），保留历史不清空
   const msg = document.createElement('div');

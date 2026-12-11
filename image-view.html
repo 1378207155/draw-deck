@@ -51,9 +51,6 @@
   <!-- 文生图（即梦式大输入框：工具收进左下角，点击弹出设置） -->
   <div class="panel show" id="panel-image">
     <div class="card">
-      <!-- 隐藏的尺寸/数量控件（数据源，供胶囊按钮使用） -->
-      <select id="size" hidden></select>
-      <input type="number" id="count" value="3" min="1" hidden oninput="updateBtn();saveCount()">
       <div id="result">
         <!-- 空状态：灵感引导区（有消息后由 CSS :has(.chat-msg) 隐藏） -->
         <div class="hero-section" id="heroSection">
@@ -152,16 +149,6 @@
         <button type="button" id="btnResetVideo" class="ghost" data-action="reset-video">↻ 重置</button>
         <button type="button" id="btnAddScene" class="btn-add-scene" data-action="add-video-scene">＋ 添加场景</button>
       </div>
-      <!-- 隐藏的分辨率/时长控件（数据源，供胶囊按钮使用） -->
-      <select id="vSize" hidden></select>
-      <select id="vSeconds" hidden>
-        <option value="4">4 秒</option>
-        <option value="5" selected>5 秒</option>
-        <option value="6">6 秒</option>
-        <option value="8">8 秒</option>
-        <option value="10">10 秒</option>
-        <option value="12">12 秒</option>
-      </select>
       <div class="v-actions">
         <button type="button" id="btnVideoSettings" class="btn-settings" data-action="open-video-settings">⚙️ <span id="videoSummary">分辨率 · 时长</span></button>
         <button id="btnGenVideo" data-action="gen-video">🎬 同时生成</button>

@@ -39,35 +39,38 @@ const DESC_SHORT = {
   agnes: 'Agnes',
   ms: '魔搭',
 };
+// 反推模型选项（纯 JS 常量：value + 完整名称 title + 简称 label）
+const DESC_MODELS = [
+  { value: 'sensenova', title: '商汤 sensenova-6.8-flash-lite' },
+  { value: 'agnes', title: 'Agnes 2.5 Flash' },
+  { value: 'ms', title: '魔搭 Qwen3.8-27B' },
+];
+let _descModel = 'sensenova';
+function getDescModel() { return _descModel; }
 function descModelLabel(v) { return DESC_SHORT[v] || v; }
 
-// 反推模型选择（仅图生图显示）：平铺胶囊，样式与「数量」弹层一致（复用 common.js 的 bindPills，隐藏下拉仅作值存储与完整名称来源）
+// 反推模型选择（仅图生图显示）：平铺胶囊，样式与「数量」弹层一致（复用 common.js 的 bindPills）
 function openDescModelPicker() { getPicker('descModelPicker').open(); }
 function closeDescModelPicker() { getPicker('descModelPicker').close(); }
-// 图生图反推模型选择（复用 common.js 的 bindPills，隐藏下拉仅作值存储与完整名称来源）
-// 注意：图生图反推模型用独立 key（desc_model_i2i）存储
+// 图生图反推模型选择（纯 JS 状态；独立 key desc_model_i2i 存储）
 function bindDescPills() {
-  const descSel = document.getElementById('descModel2');
   const descPills = document.getElementById('descPills');
-  if (descSel && descPills) {
-    // 恢复上次保存的反推模型：必须在 bindPills 初始 sync 之前，否则默认值会覆盖保存值
-    const saved = _ssGet('desc_model_i2i');
-    if (saved && Array.from(descSel.options).some(function (o) { return o.value === saved; })) {
-      descSel.value = saved;
+  if (!descPills) return;
+  // 恢复上次保存：必须在 bindPills 初始 sync 之前
+  const saved = _ssGet('desc_model_i2i');
+  if (saved && DESC_MODELS.some(function (o) { return o.value === saved; })) _descModel = saved;
+  bindPills(descPills, {
+    get: function () { return _descModel; },
+    set: function (v) { _descModel = v; },
+    options: function () { return DESC_MODELS.map(function (o) {
+      return { value: o.value, label: descModelLabel(o.value), title: o.title };
+    }); },
+    onSync: function () {
+      const el = document.getElementById('descSummary');
+      if (el) el.textContent = descModelLabel(_descModel);
+      _ssSet('desc_model_i2i', _descModel);
     }
-    bindPills(descPills, {
-      get: function () { return descSel.value; },
-      set: function (v) { descSel.value = v; descSel.dispatchEvent(new Event('change')); },
-      options: function () { return Array.from(descSel.options).map(function (o) {
-        return { value: o.value, label: descModelLabel(o.value), title: o.textContent };
-      }); },
-      onSync: function () {
-        const el = document.getElementById('descSummary');
-        if (el) el.textContent = descModelLabel(descSel.value);
-        _ssSet('desc_model_i2i', descSel.value);
-      }
-    });
-  }
+  });
 }
 bindDescPills();
 
@@ -85,12 +88,12 @@ async function batchRun(opts) {
   const files = Array.from(fileInput.files || []);
   if (!files.length) { fileInput.value = ''; batchLog(opts.prog ? '请先添加参考图（图生图模式）' : '请先选择要批处理的图片'); return; }
 
-  const provider = document.getElementById('descModel2').value;
+  const provider = getDescModel();
   const modelName = BATCH_DESC_DEFAULTS[provider];
   const descKey = batchDescKey(provider);
   const models = selectedModels().filter(function (mk) { return keyForModel(mk); });
-  const count = Math.max(1, parseInt(document.getElementById('count').value, 10) || 1);
-  const size = document.getElementById('size').value || '1024x1024';
+  const count = Math.max(1, _countSel || 1);
+  const size = currentSize() || '1024x1024';
 
   if (!descKey) { batchLog('请先在「API Key」页签填写反推模型所需的 Key'); return; }
   if (!models.length) { batchLog('请先勾选至少一个已填 Key 的生成模型'); return; }

@@ -13,7 +13,7 @@
 // 初始化必须放在 MODEL_LIST 之后：updateSizeOptions() 会用到 modelLabel()（const 有 TDZ，提前调用会抛错）
 restoreModels();      // 先恢复模型勾选（单选模式顺手收敛），再据此建尺寸选项
 toggleKeyUI();
-restoreSize();        // 选项建好后恢复尺寸（标记 _sizeUserPicked，后续重建保留）
+restoreSize();        // 恢复「比例+分辨率」模式（尺寸由 currentSize() 推导）
 restoreCount();
 updatePickSummary();
 try { localStorage.removeItem('prompt_state'); } catch (e) {}   // 提示词不再持久化：清掉旧版本残留

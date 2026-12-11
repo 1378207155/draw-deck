@@ -1,8 +1,9 @@
 /* ============ 视频生成（Agnes 异步任务：提交 → 轮询） ============ */
 const DEBUG_VIDEO = false;   // 调试日志开关：置 true 打印参考图/提交/轮询细节
 const vScenesEl = document.getElementById('vScenes');
-const vSizeEl = document.getElementById('vSize');
-const vSecondsEl = document.getElementById('vSeconds');
+// 视频分辨率/时长：纯 JS 状态（替代隐藏下拉）；_vSizeList/_vSecondsList 为当前允许档位（供胶囊渲染）
+let _vSizeSel = null, _vSecondsSel = null;
+let _vSizeList = [], _vSecondsList = [];
 // 胶囊同步函数：必须提前声明（updateVideoSizeOptions 在顶层 vPickRefresh 中被调用，早于下方胶囊绑定代码）
 let vSizePillsSync = null, vSecondsPillsSync = null;
 const vState = document.getElementById('vState');
@@ -99,7 +100,6 @@ vPickRefresh();
 
 // 视频分辨率：多选取交集；单选取该模型档位；交集为空 → 'auto'（各模型发自己的默认档位）
 function updateVideoSizeOptions() {
-  const sel = vSizeEl; if (!sel) return;
   const sels = selectedVideoModels();
   let list;
   if (!sels.length) list = VIDEO_MODEL_SIZES.agnesVideo.slice();
@@ -110,10 +110,9 @@ function updateVideoSizeOptions() {
     }, (VIDEO_MODEL_SIZES[sels[0]] || []).slice());
     if (!list.length) list = ['auto'];
   }
-  const prev = sel.value;
-  sel.innerHTML = list.map(v => '<option value="' + v + '">' + (v === 'auto' ? '自动（各模型默认档位）' : v) + '</option>').join('');
-  if (list.indexOf(prev) >= 0) sel.value = prev; else sel.value = list[0];
-  try { localStorage.setItem('v_size_sel', sel.value); } catch (e) {}
+  _vSizeList = list;
+  if (list.indexOf(_vSizeSel) < 0) _vSizeSel = list[0];
+  try { localStorage.setItem('v_size_sel', _vSizeSel); } catch (e) {}
   if (vSizePillsSync) vSizePillsSync();
 }
 // 时长选项：按所选模型过滤（多选取交集；无交集退回共同默认 5 秒）
@@ -128,28 +127,27 @@ function updateVideoSecondsOptions() {
     }, (VIDEO_SECONDS[sels[0]] || []).slice());
     if (!list.length) list = ['5'];
   }
-  const prev = vSecondsEl.value;
-  vSecondsEl.innerHTML = list.map(v => '<option value="' + v + '">' + v + '</option>').join('');
-  if (list.indexOf(prev) >= 0) vSecondsEl.value = prev; else vSecondsEl.value = list[0];
-  try { localStorage.setItem('v_seconds_sel', vSecondsEl.value); } catch (e) {}
+  _vSecondsList = list;
+  if (list.indexOf(_vSecondsSel) < 0) _vSecondsSel = list[0];
+  try { localStorage.setItem('v_seconds_sel', _vSecondsSel); } catch (e) {}
   if (vSecondsPillsSync) vSecondsPillsSync();
 }
 // ---------- 分辨率/时长胶囊按钮 ----------
 const vSizePillsEl = document.getElementById('vSizePills');
 const vSecondsPillsEl = document.getElementById('vSecondsPills');
-if (vSizeEl && vSizePillsEl) {
+if (vSizePillsEl) {
   vSizePillsSync = bindPills(vSizePillsEl, {
-    get: function () { return vSizeEl.value; },
-    set: function (v) { vSizeEl.value = v; vSizeEl.dispatchEvent(new Event('change')); },
-    options: function () { return Array.from(vSizeEl.options).map(function (o) { return { value: o.value, label: o.textContent }; }); },
+    get: function () { return _vSizeSel; },
+    set: function (v) { _vSizeSel = v; try { localStorage.setItem('v_size_sel', v); } catch (e) {} },
+    options: function () { return _vSizeList.map(function (v) { return { value: v, label: (v === 'auto' ? '自动（各模型默认档位）' : v) }; }); },
     onSync: updateVideoSummary
   });
 }
-if (vSecondsEl && vSecondsPillsEl) {
+if (vSecondsPillsEl) {
   vSecondsPillsSync = bindPills(vSecondsPillsEl, {
-    get: function () { return vSecondsEl.value; },
-    set: function (v) { vSecondsEl.value = v; vSecondsEl.dispatchEvent(new Event('change')); },   // 触发 change 监听（存 localStorage）
-    options: function () { return Array.from(vSecondsEl.options).map(function (o) { return { value: o.value, label: o.textContent }; }); },
+    get: function () { return _vSecondsSel; },
+    set: function (v) { _vSecondsSel = v; try { localStorage.setItem('v_seconds_sel', v); } catch (e) {} },
+    options: function () { return _vSecondsList.map(function (v) { return { value: v, label: v }; }); },
     onSync: updateVideoSummary
   });
 }
@@ -158,41 +156,22 @@ if (vSecondsEl && vSecondsPillsEl) {
 function updateVideoSummary() {
   const el = document.getElementById('videoSummary');
   if (!el) return;
-  const sEl = document.getElementById('vSize');
-  const dEl = document.getElementById('vSeconds');
-  const s = sEl ? (sEl.value === 'auto' ? '自动' : sEl.value) : '—';
-  const d = dEl ? dEl.value : '5';
+  const s = _vSizeSel ? (_vSizeSel === 'auto' ? '自动' : _vSizeSel) : '—';
+  const d = _vSecondsSel || '5';
   el.textContent = s + ' · ' + d;
 }
 function openVideoSettings() { getPicker('videoSettings').open(); }
 function closeVideoSettings() { getPicker('videoSettings').close(); }
 
-// 视频分辨率/时长：先读上次选择，再建选项（多选取交集），最后恢复选择
-let _savedVSize = null, _savedVSeconds = null;
+// 视频分辨率/时长：先读上次选择，再建选项（多选取交集），最后恢复选择（纯 JS，无隐藏下拉）
 try {
-  _savedVSize = localStorage.getItem('v_size_sel');
-  _savedVSeconds = localStorage.getItem('v_seconds_sel');
+  _vSizeSel = localStorage.getItem('v_size_sel');
+  _vSecondsSel = localStorage.getItem('v_seconds_sel');
 } catch (e) {}
 updateVideoSizeOptions();
 updateVideoSecondsOptions();
-try {
-  if (_savedVSize && Array.from(vSizeEl.options).some(o => o.value === _savedVSize)) {
-    vSizeEl.value = _savedVSize;
-    try { localStorage.setItem('v_size_sel', _savedVSize); } catch (e) {}
-  }
-  if (_savedVSeconds && Array.from(vSecondsEl.options).some(o => o.value === _savedVSeconds)) {
-    vSecondsEl.value = _savedVSeconds;
-    try { localStorage.setItem('v_seconds_sel', _savedVSeconds); } catch (e) {}
-  }
-  if (vSizePillsSync) vSizePillsSync();
-  if (vSecondsPillsSync) vSecondsPillsSync();
-} catch (e) {}
-vSecondsEl.addEventListener('change', function () {
-  try { localStorage.setItem('v_seconds_sel', vSecondsEl.value); } catch (e) {}
-});
-vSizeEl.addEventListener('change', function () {
-  try { localStorage.setItem('v_size_sel', vSizeEl.value); } catch (e) {}
-});
+if (vSizePillsSync) vSizePillsSync();
+if (vSecondsPillsSync) vSecondsPillsSync();
 
 // 多场景管理：每个场景一张卡片（提示词 + 结果），id 用自增计数器
 let _sceneSeq = 0;
@@ -448,7 +427,7 @@ function vEnv(modelKey) {
 async function submitVideoTask(modelKey, prompt, size, k, signal, opts) {
   const env = vEnv(modelKey);
   const effSize = (size === 'auto') ? ((VIDEO_MODEL_SIZES[modelKey] || ['720P'])[0]) : size;
-  const secVal = parseInt(vSecondsEl.value, 10) || 5;
+  const secVal = parseInt(_vSecondsSel, 10) || 5;
   opts = opts || {};
   // 三种模式：keyframe（尾帧衔接，first_frame 优先）> reference（角色参考图）> text（纯文本）
   const useKey = !!opts.firstFrame;
@@ -601,7 +580,7 @@ async function genVideo() {
   if (!models.length) { vFail('勾选的视频模型还没有 API Key（Agnes）'); return; }
   const mk = models[0];            // 当前仅一个视频模型（Agnes Video 2.5 Flash）
   const k = keyForModel(mk);
-  const size = vSizeEl.value;
+  const size = _vSizeSel;
 
   _videoStopped = false;
   _videoAbort = new AbortController();

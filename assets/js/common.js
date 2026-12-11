@@ -340,7 +340,7 @@ function createPicker(o) {
     id: "descModelPicker", mode: "drop"
     , anchor: "btnDescModel"
     , title: "⚙️ 反推模型", closeAction: "close-desc-picker"
-    , body: "\n        <label>选择反推模型</label>\n        <div class=\"pill-row\" id=\"descPills\"></div>\n        <select id=\"descModel2\" hidden>\n          <option value=\"sensenova\">商汤 sensenova-6.8-flash-lite</option>\n          <option value=\"agnes\">Agnes 2.5 Flash</option>\n          <option value=\"ms\">魔搭 Qwen3.8-27B</option>\n        </select>\n      "
+    , body: "\n        <label>选择反推模型</label>\n        <div class=\"pill-row\" id=\"descPills\"></div>\n      "
     , footer: null
   });
   createPicker({
@@ -441,13 +441,8 @@ function bindPills(container, source) {
   return sync;
 }
 
-// 用户是否手动改过「尺寸」：程序重建下拉不触发 change，只有用户手动才会置真（用于「多选默认 1024x1024」判定）
-let _sizeUserPicked = false;
-const sizeSelEl = document.getElementById('size');
-if (sizeSelEl) sizeSelEl.addEventListener('change', function () { _sizeUserPicked = true; saveSize(); });
-
 // ---------- 生成设置：即梦式「画面比例 + 分辨率 + 尺寸」 ----------
-// 隐藏的 #size 下拉仍是生成的取值来源；这里由「比例+分辨率」推导具体尺寸，
+// 尺寸「选择态」由 sizeMode（比例+分辨率）+ currentSizeList() 推导，具体像素值用 currentSize() 读取（纯 JS，无隐藏下拉）
 // 并吸附到勾选模型支持的最接近档位（保证发给上游的值一定合法）
 const SIZE_RATIOS = [
   { id: 'auto', label: '智能', base: 0 },
@@ -509,6 +504,13 @@ function targetSizeFor(mode) {
   const th = rw >= rh ? Math.round(edge * rh / rw) : edge;
   return nearestSize(list, tw + 'x' + th);
 }
+// 当前生效的最终像素尺寸（生成与摘要统一从这里取值）
+function currentSize() {
+  const list = currentSizeList();
+  if (!list.length) return '';
+  const v = targetSizeFor(sizeMode);
+  return (list.indexOf(v) >= 0) ? v : (list[0] || '');
+}
 // 旧版 size_sel 迁移：反查最接近的「比例+分辨率」组合
 function bestPairFor(size) {
   let best = { ratio: 'auto', res: '2K', cw: 1536, ch: 1536 }, bd = Infinity;
@@ -569,9 +571,6 @@ function renderSizeMode() {
     for (let i = SIZE_RES.length - 1; i >= 0; i--) {
       if (!hiddenRes[SIZE_RES[i].id]) { sizeMode.res = SIZE_RES[i].id; break; }
     }
-    const sel2 = document.getElementById('size');
-    const v2 = targetSizeFor(sizeMode);
-    if (sel2 && v2 && Array.from(sel2.options).some(function (o) { return o.value === v2; })) sel2.value = v2;
     updateSizeSummary();
     saveSizeMode();
   }
@@ -587,12 +586,6 @@ function renderSizeMode() {
   });
 }
 function applySizeMode() {
-  const sel = document.getElementById('size');
-  if (!sel) return;
-  const v = targetSizeFor(sizeMode);
-  if (v && Array.from(sel.options).some(function (o) { return o.value === v; })) {
-    if (sel.value !== v) { sel.value = v; sel.dispatchEvent(new Event('change')); }
-  }
   saveSizeMode();
   renderSizeMode();
   updateSizeHint();
@@ -600,16 +593,14 @@ function applySizeMode() {
 }
 function saveSizeMode() { _ssSetJson('size_mode', sizeMode); }
 
-// 数量胶囊（1–8）：点击设置隐藏数字输入的值并触发 input（等价于手动输入）
-const countInputEl = document.getElementById('count');
+// 数量（1–8）：纯 JS 状态，胶囊按钮只作视图（数据与视图分离）
+let _countSel = 3;
 const countPillsEl = document.getElementById('countPills');
 let countPillsSync = null;
-if (countInputEl && countPillsEl) {
-  let cv = parseInt(countInputEl.value, 10);
-  if (!cv || cv < 1 || cv > 8) { cv = 3; countInputEl.value = String(cv); }
+if (countPillsEl) {
   countPillsSync = bindPills(countPillsEl, {
-    get: function () { return countInputEl.value; },
-    set: function (v) { countInputEl.value = v; countInputEl.dispatchEvent(new Event('input')); },
+    get: function () { return String(_countSel); },
+    set: function (v) { _countSel = Math.min(8, Math.max(1, parseInt(v, 10) || 1)); saveCount(); updateBtn(); },
     options: function () { return [1, 2, 3, 4, 5, 6, 7, 8].map(function (n) { return { value: String(n), label: String(n) }; }); },
     onSync: function () { updateSizeSummary(); updateCountSummary(); }
   });
@@ -619,8 +610,7 @@ if (countInputEl && countPillsEl) {
 function updateSizeSummary() {
   const el = document.getElementById('sizeSummary');
   if (!el) return;
-  const s = document.getElementById('size').value;
-  el.textContent = s || '—';
+  el.textContent = currentSize() || '—';
 }
 function openSizeSettings() { getPicker('sizeSettings').open(); }
 function closeSizeSettings() { getPicker('sizeSettings').close(); }
@@ -629,8 +619,7 @@ function closeSizeSettings() { getPicker('sizeSettings').close(); }
 function updateCountSummary() {
   const el = document.getElementById('countSummary');
   if (!el) return;
-  const c = document.getElementById('count').value;
-  el.textContent = c + '张';
+  el.textContent = _countSel + '张';
 }
 function openCountPicker() { getPicker('countPicker').open(); }
 
@@ -694,19 +683,13 @@ function applyGenMode() {
 })();
 
 function updateSizeOptions() {
-  const sel = document.getElementById('size');
-  if (!sel) return;
   const sels = selectedModels();
   const rigid = sels.filter(function (mk) { return MODEL_SIZES[mk]; });   // 会把尺寸发给上游的模型
   const fixedOnly = sels.length > 0 && rigid.length === 0;               // 全是固定输出尺寸的模型
   _sizeModelNote = '';
   if (sels.length === 1 && !MODEL_SIZES[sels[0]]) _sizeModelNote = '该模型输出尺寸固定，不随此处选择变化。';
   else if (fixedOnly) _sizeModelNote = '所选模型输出尺寸都固定，此处仅供占位。';
-  const list = currentSizeList();
-  sel.innerHTML = list.map(function (v) { return '<option value="' + v + '">' + sizeLabel(v) + '</option>'; }).join('');
-  // 具体尺寸始终由「比例+分辨率」推导；模型变化时自动吸附到新模型支持的最接近档位
-  const v = targetSizeFor(sizeMode);
-  sel.value = (list.indexOf(v) >= 0) ? v : (list[0] || '');
+  // 尺寸由「比例+分辨率」经 currentSize() 推导，模型变化时自动吸附到新模型支持的最接近档位，无需隐藏下拉
   updateSizeHint();
   renderSizeMode();
   updateSizeSummary();
@@ -875,35 +858,23 @@ function restoreModels() {
   if (singleMode) applySingleKeepOne();   // 单选模式：收敛到第一个已勾选
   if (typeof pruneRefForSelection === 'function') pruneRefForSelection();   // 恢复勾选后若为多选，静默清除参考图
 }
-function saveSize() {
-  const sel = document.getElementById('size');
-  if (sel) _ssSet('size_sel', sel.value);
-  saveSizeMode();
-}
 function restoreSize() {
-  const sel = document.getElementById('size');
-  if (!sel) return;
   // 优先恢复「比例+分辨率」模式；没有则用旧 size_sel 反查最接近的组合
   let mode = _ssGetJson('size_mode');
   const validMode = mode && SIZE_RATIOS.some(r => r.id === mode.ratio) && SIZE_RES.some(r => r.id === mode.res);
   if (!validMode) {
     const v = _ssGet('size_sel');
-    if (v && Array.from(sel.options).some(o => o.value === v)) mode = bestPairFor(v);
+    if (v && /^\d{2,4}x\d{2,4}$/.test(v)) mode = bestPairFor(v);
   }
-  if (validMode || mode) {
-    sizeMode = mode;
-    const t = targetSizeFor(sizeMode);
-    if (Array.from(sel.options).some(o => o.value === t)) sel.value = t;
-    _sizeUserPicked = true;
-  }
+  if (validMode || mode) sizeMode = mode;
   saveSizeMode();
   renderSizeMode();
   updateSizeHint();
 }
-function saveCount() { _ssSet('count_sel', document.getElementById('count').value); }
+function saveCount() { _ssSet('count_sel', String(_countSel)); }
 function restoreCount() {
-  const v = _ssGet('count_sel'); const el = document.getElementById('count');
-  if (v && el) { const n = parseInt(v, 10); if (n >= 1 && n <= 8) el.value = String(n); updateBtn(); }   // 胶囊只提供 1–8
+  const v = _ssGet('count_sel');
+  if (v) { const n = parseInt(v, 10); if (n >= 1 && n <= 8) { _countSel = n; updateBtn(); } }   // 胶囊只提供 1–8
   if (countPillsSync) countPillsSync();
 }
 
