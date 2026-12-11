@@ -905,13 +905,8 @@ function addToLib(text) {
   updateLibCount();
 }
 // 提示词库弹窗（输入框左下角「提示词库」按钮打开，与模型/生成设置弹层同款下拉）
-function openPromptLib() {
-  renderLib();
-  openDrop(document.getElementById('promptLib'), document.getElementById('btnPromptLib'));
-}
-function closePromptLib() {
-  closeDrop(document.getElementById('promptLib'));
-}
+function openPromptLib() { getPicker('promptLib').open(); }
+function closePromptLib() { getPicker('promptLib').close(); }
 function renderLib() {
   const list = document.getElementById('libList');
   const arr = loadLib();

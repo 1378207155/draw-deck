@@ -257,9 +257,8 @@ const ACTIONS = {
   // 弹层遮罩：仅点在遮罩本身（target === 遮罩元素）时关闭；按弹层 id 找到对应关闭函数
   'close-on-backdrop':    function (el, e) {
     if (e.target !== el) return;
-    const closeBy = { videoPicker: closeVideoPicker, charPicker: closeCharPicker, descModelPicker: closeDescModelPicker, videoSettings: closeVideoSettings };
-    const fn = closeBy[el.id];
-    if (fn) fn();
+    const p = getPicker(el.id);
+    if (p) p.close();
   },
   // 模型 / 提示词库勾选
   'check-all-models':       function (el) { checkAllModels(el.dataset.on === 'true'); },

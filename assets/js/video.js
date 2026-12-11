@@ -50,8 +50,8 @@ function checkAllVideoModels(on) {
   else { boxes.forEach(b => { b.checked = on; }); }
   vPickRefresh(); vSaveModels();
 }
-function openVideoPicker() { vPickRefresh(); document.getElementById('videoPicker').classList.add('show'); }
-function closeVideoPicker() { document.getElementById('videoPicker').classList.remove('show'); vPickRefresh(); }
+function openVideoPicker() { getPicker('videoPicker').open(); }
+function closeVideoPicker() { getPicker('videoPicker').close(); }
 function vPickRefresh() {
   const n = selectedVideoModels().length;
   const modeTxt = vSingleMode ? '单选' : '多选';
@@ -164,8 +164,8 @@ function updateVideoSummary() {
   const d = dEl ? dEl.value : '5';
   el.textContent = s + ' · ' + d;
 }
-function openVideoSettings() { const el = document.getElementById('videoSettings'); if (el) el.classList.add('show'); }
-function closeVideoSettings() { const el = document.getElementById('videoSettings'); if (el) el.classList.remove('show'); }
+function openVideoSettings() { getPicker('videoSettings').open(); }
+function closeVideoSettings() { getPicker('videoSettings').close(); }
 
 // 视频分辨率/时长：先读上次选择，再建选项（多选取交集），最后恢复选择
 let _savedVSize = null, _savedVSeconds = null;
@@ -389,15 +389,8 @@ function resetVideoPanel() {
 }
 
 // ---------- 一键生成角色设定图（图像模型生成三视图 → 自动设为角色参考图） ----------
-function openCharPicker() {
-  document.getElementById('charErr').textContent = '';
-  document.getElementById('charStatus').textContent = '';
-  document.getElementById('charPicker').classList.add('show');
-  setTimeout(function () { const d = document.getElementById('charDesc'); if (d) d.focus(); }, 50);
-}
-function closeCharPicker() {
-  document.getElementById('charPicker').classList.remove('show');
-}
+function openCharPicker() { getPicker('charPicker').open(); }
+function closeCharPicker() { getPicker('charPicker').close(); }
 
 const CHAR_SHEET_SIZES = { msZimg: '1024x1024', agnes25: '1024x1024', agnes21: '1024x1024', sensenova: '1344x1344', cfKlein4b: '1024x1024', cfKlein9b: '1024x1024', msQwen21: '1024x1024', msKrea2: '1024x1024', msMoss: '1024x1024' };
 async function genCharSheet() {

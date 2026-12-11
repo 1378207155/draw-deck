@@ -42,12 +42,8 @@ const DESC_SHORT = {
 function descModelLabel(v) { return DESC_SHORT[v] || v; }
 
 // 反推模型选择（仅图生图显示）：平铺胶囊，样式与「数量」弹层一致（复用 common.js 的 bindPills，隐藏下拉仅作值存储与完整名称来源）
-function openDescModelPicker() {
-  openDrop(document.getElementById('descModelPicker'), document.getElementById('btnDescModel'));
-}
-function closeDescModelPicker() {
-  closeDrop(document.getElementById('descModelPicker'));
-}
+function openDescModelPicker() { getPicker('descModelPicker').open(); }
+function closeDescModelPicker() { getPicker('descModelPicker').close(); }
 // 图生图反推模型选择（复用 common.js 的 bindPills，隐藏下拉仅作值存储与完整名称来源）
 // 注意：图生图反推模型用独立 key（desc_model_i2i）存储
 function bindDescPills() {

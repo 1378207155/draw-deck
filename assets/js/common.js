@@ -244,6 +244,122 @@ window.addEventListener('scroll', function (e) {   // 页面滚动时关闭（�
 }, true);
 window.addEventListener('resize', closeAllDrops);
 
+// ---------- 弹层工厂：统一生成 picker 骨架 + 接管 open/close/遮罩/定位 ----------
+// 每个弹层只声明「内容 + 行为」；壳（overlay/card/head/body/foot）与开关行为集中在这处维护。
+// createPicker({ id, mode:'drop'|'modal', anchor, backdrop, title, closeAction, body, footer, onBeforeOpen, onClose })
+//   → { id, el, body, foot, open, close, toggle, isOpen }
+const PICKERS = {};
+function getPicker(id) { return PICKERS[id]; }
+function createPicker(o) {
+  const modal = o.mode === 'modal';
+  const overlay = document.createElement('div');
+  overlay.id = o.id;
+  overlay.className = 'picker-overlay' + (modal ? '' : ' picker-drop');
+  if (modal && o.backdrop) overlay.setAttribute('data-action', 'close-on-backdrop');
+
+  let inner = '<div class="picker-card">';
+  if (o.title) {
+    inner += '<div class="picker-head"><span>' + o.title + '</span><button type="button" class="picker-close" data-action="' + o.closeAction + '" title="关闭 (Esc)">✕</button></div>';
+  }
+  inner += '<div class="picker-body">' + (o.body || '') + '</div>';
+  if (o.footer != null) inner += '<div class="picker-foot">' + o.footer + '</div>';
+  inner += '</div>';
+  overlay.innerHTML = inner;
+  document.body.appendChild(overlay);
+
+  const api = {
+    id: o.id, el: overlay,
+    body: overlay.querySelector('.picker-body'),
+    foot: overlay.querySelector('.picker-foot'),
+    open: function () {
+      if (o.onBeforeOpen) o.onBeforeOpen(api);
+      if (modal) {
+        overlay.classList.add('show');
+      } else {
+        const anchorEl = o.anchor ? document.getElementById(o.anchor) : null;
+        openDrop(overlay, anchorEl);
+      }
+    },
+    close: function () {
+      if (modal) overlay.classList.remove('show'); else closeDrop(overlay);
+      if (o.onClose) o.onClose(api);
+    },
+    toggle: function () { (overlay.classList.contains('show') ? api.close : api.open)(); },
+    isOpen: function () { return overlay.classList.contains('show'); }
+  };
+  PICKERS[o.id] = api;
+  return api;
+}
+  createPicker({
+    id: "modelPicker", mode: "drop"
+    , anchor: "btnModelPick"
+    , onBeforeOpen: function () { updatePickSummary(); }
+    , onClose: function () { updatePickSummary(); }
+    , title: "🎛️ 选择要生成的模型", closeAction: "close-model-picker"
+    , body: "\n                <div class=\"mg-wrap\">\n          <div class=\"mg-tools\">\n            <span class=\"mg-title\">选择模型</span>\n            <button type=\"button\" class=\"btn-icon-text\" data-action=\"check-all-models\" data-on=\"true\"><svg viewBox=\"0 0 24 24\"><path d=\"M9 11l3 3L22 4\"/><path d=\"M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11\"/></svg>全选</button>\n            <button type=\"button\" class=\"btn-icon-text\" data-action=\"check-all-models\" data-on=\"false\"><svg viewBox=\"0 0 24 24\"><path d=\"M20 20H7L3 16C2.5 15.5 2.5 14.5 3 14L13 4C13.5 3.5 14.5 3.5 15 4L21 10C21.5 10.5 21.5 11.5 21 12L13 20\"/><path d=\"M16 13L7 4\"/></svg>清空</button>\n          </div>\n          <div class=\"mg-chips\">\n            <label class=\"mg-item\"><input type=\"checkbox\" class=\"model-check\" value=\"sensenova\" checked><span>商汤</span></label>\n            <label class=\"mg-item\"><input type=\"checkbox\" class=\"model-check\" value=\"agnes21\" checked><span>Agnes 2.1</span></label>\n            <label class=\"mg-item\"><input type=\"checkbox\" class=\"model-check\" value=\"agnes25\" checked><span>Agnes 2.5</span></label>\n            <label class=\"mg-item\"><input type=\"checkbox\" class=\"model-check\" value=\"cfKlein4b\" checked><span>CF Klein 4B</span></label>\n            <label class=\"mg-item\"><input type=\"checkbox\" class=\"model-check\" value=\"cfKlein9b\" checked><span>CF Klein 9B</span></label>\n            <label class=\"mg-item\"><input type=\"checkbox\" class=\"model-check\" value=\"msZimg\" checked><span>魔搭 Z-Image</span></label>\n            <label class=\"mg-item\"><input type=\"checkbox\" class=\"model-check\" value=\"msQwen21\" checked><span>Qwen-Image 2.1</span></label>\n            <label class=\"mg-item\"><input type=\"checkbox\" class=\"model-check\" value=\"msKrea2\" checked><span>Krea 2 Turbo</span></label>\n            <label class=\"mg-item\"><input type=\"checkbox\" class=\"model-check\" value=\"msMoss\" checked><span>MOSS-Image-SFT</span></label>\n            <label class=\"mg-item\"><input type=\"checkbox\" class=\"model-check\" value=\"msMmh3\" checked><span>MiniMax-H3-Image</span></label>\n            <label class=\"mg-item\"><input type=\"checkbox\" class=\"model-check\" value=\"msFibo\"><span>Fibo-2.0-edit</span></label>\n          </div>\n        </div>\n      "
+    , footer: "\n        <span id=\"pickCount\" class=\"pick-count\"></span>\n        <span><button type=\"button\" class=\"mini-btn\" data-action=\"close-model-picker\">✅ 完成</button></span>\n      "
+  });
+  createPicker({
+    id: "modePicker", mode: "drop"
+    , anchor: "btnModePick"
+    , body: "\n        <label>创作类型</label>\n        <div class=\"mode-list\">\n          <button type=\"button\" class=\"mode-item active\" data-mode=\"t2i\" data-action=\"set-mode\"><svg width=\"1.32em\" height=\"1.32em\" viewBox=\"0 0 24 24\" preserveAspectRatio=\"xMidYMid meet\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\"><path d=\"M15 21 H7 A4 4 0 0 1 3 17 V7 A4 4 0 0 1 7 3 H17 A4 4 0 0 1 21 7 V12 L18.5 12 V7 A1.5 1.5 0 0 0 17 5.5 H7 A1.5 1.5 0 0 0 5.5 7 V17 A1.5 1.5 0 0 0 7 18.5 H15 Z\" fill=\"currentColor\"/><path d=\"M9 9 H14 A1 1 0 0 1 14 11 H9 A1 1 0 0 1 9 9 Z\" fill=\"currentColor\"/><path d=\"M9 13 H11 A1 1 0 0 1 11 15 H9 A1 1 0 0 1 9 13 Z\" fill=\"currentColor\"/><path d=\"M18.96 14.577a.727.727 0 0 1 1.34 0 4.577 4.577 0 0 0 2.395 2.413.737.737 0 0 1 0 1.352 4.577 4.577 0 0 0-2.395 2.413.727.727 0 0 1-1.34 0 4.578 4.578 0 0 0-2.395-2.413.738.738 0 0 1 0-1.352 4.577 4.577 0 0 0 2.394-2.413Z\" fill=\"currentColor\"/></svg>文生图</button>\n          <button type=\"button\" class=\"mode-item\" data-mode=\"i2i\" data-action=\"set-mode\"><svg width=\"1.28em\" height=\"1.28em\" viewBox=\"0 0 24 24\" preserveAspectRatio=\"xMidYMid meet\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\"><path d=\"M16.393 2.607a5 5 0 0 1 5 5v4.265A6 6 0 0 0 19.6 11.6c-.07 0-.139.002-.207.004V7.607a3 3 0 0 0-3-3H7.607a3 3 0 0 0-3 3v7.728l3.559-3.69a3.161 3.161 0 0 1 4.357-.184l2.536 2.219a5.992 5.992 0 0 0-1.05 1.74l-2.804-2.454a1.161 1.161 0 0 0-1.6.067l-4.628 4.8a2.998 2.998 0 0 0 2.63 1.56h6.265c.23.738.601 1.414 1.08 2H7.606l-.256-.007a5 5 0 0 1-4.634-3.956l-.068-.064.044-.047a5.01 5.01 0 0 1-.079-.67l-.007-.257V7.607a5 5 0 0 1 5-5h8.786Zm-.704 4.23a1.556 1.556 0 1 1 0 3.112 1.556 1.556 0 0 1 0-3.112Z\" fill=\"currentColor\"/><path d=\"M18.96 14.577a.727.727 0 0 1 1.34 0 4.577 4.577 0 0 0 2.395 2.413.737.737 0 0 1 0 1.352 4.577 4.577 0 0 0-2.395 2.413.727.727 0 0 1-1.34 0 4.578 4.578 0 0 0-2.395-2.413.738.738 0 0 1 0-1.352 4.577 4.577 0 0 0 2.394-2.413Z\" fill=\"currentColor\"/></svg>图生图</button>\n        </div>\n      "
+    , footer: null
+  });
+  createPicker({
+    id: "videoPicker", mode: "modal"
+    , backdrop: true
+    , onBeforeOpen: function () { vPickRefresh(); }
+    , onClose: function () { vPickRefresh(); }
+    , title: "🎛️ 选择要生成的视频模型", closeAction: "close-video-picker"
+    , body: "\n        <div class=\"mg-wrap\">\n          <div class=\"mg-tools\">\n            <span class=\"inline-flex\">\n              <label class=\"mode-toggle\" title=\"切换：单选（互斥）/ 多选（可多选）\">\n                <input type=\"checkbox\" id=\"vModeSwitch\" checked>\n                <span class=\"mode-thumb\" aria-hidden=\"true\"></span>\n                <span class=\"mode-seg\" id=\"vModeSingleLbl\">单选</span>\n                <span class=\"mode-seg\" id=\"vModeMultiLbl\">多选</span>\n              </label>\n              <button type=\"button\" class=\"mini-btn\" data-action=\"check-all-video-models\" data-on=\"true\">全选</button>\n              <button type=\"button\" class=\"mini-btn\" data-action=\"check-all-video-models\" data-on=\"false\">清空</button>\n            </span>\n          </div>\n          <div class=\"mg-sec\">Agnes（本地转发/线上直连）</div>\n          <label class=\"mg-item\"><input type=\"checkbox\" class=\"v-model-check\" value=\"agnesVideo\" checked> Agnes Video 2.5 Flash</label>\n        </div>\n      "
+    , footer: "\n        <span id=\"vPickCount\" class=\"pick-count\"></span>\n        <span><button type=\"button\" class=\"mini-btn\" data-action=\"close-video-picker\">✅ 完成</button></span>\n      "
+  });
+  createPicker({
+    id: "charPicker", mode: "modal"
+    , backdrop: true
+    , onBeforeOpen: function () { var e=document.getElementById('charErr'),s=document.getElementById('charStatus'); if(e)e.textContent=''; if(s)s.textContent=''; setTimeout(function(){var d=document.getElementById('charDesc'); if(d)d.focus();},50); }
+    , title: "✨ 一键生成角色设定图", closeAction: "close-char-picker"
+    , body: "\n        <label>角色描述（写清发色/瞳色/服装等特征）</label>\n        <textarea id=\"charDesc\" placeholder=\"例如：银发红瞳的少女剑士，白色校服+藏青短裙，手持长刀\"></textarea>\n        <label class=\"mt-12\">用哪个图像模型生成</label>\n        <select id=\"charModel\">\n          <option value=\"msZimg\" selected>魔搭 Z-Image（免费，质量好）</option>\n          <option value=\"msQwen21\">Qwen-Image 2.1</option>\n          <option value=\"msKrea2\">Krea 2 Turbo</option>\n          <option value=\"msMoss\">MOSS-Image-SFT</option>\n          <option value=\"agnes25\">Agnes 图像 2.5</option>\n          <option value=\"agnes21\">Agnes 图像 2.1</option>\n          <option value=\"sensenova\">商汤</option>\n          <option value=\"cfKlein4b\">Cloudflare FLUX.2 Klein 4B</option>\n          <option value=\"cfKlein9b\">Cloudflare FLUX.2 Klein 9B</option>\n        </select>\n        <div id=\"charErr\" class=\"err\"></div>\n      "
+    , footer: "\n        <span id=\"charStatus\" class=\"pick-count\"></span>\n        <span><button type=\"button\" id=\"btnCharGen\" class=\"mini-btn\" data-action=\"gen-char-sheet\">🎨 生成并设为参考图</button></span>\n      "
+  });
+  createPicker({
+    id: "sizeSettings", mode: "drop"
+    , anchor: "btnSizeSettings"
+    , onBeforeOpen: function () { renderSizeMode(); }
+    , title: "📐 生成设置", closeAction: "close-size-settings"
+    , body: "\n        <label>画面比例</label>\n        <div class=\"ratio-row\" id=\"ratioRow\"></div>\n        <label class=\"mt-14\">分辨率</label>\n        <div class=\"res-row\" id=\"resRow\"></div>\n        <div id=\"sizeHint\" class=\"size-hint\" style=\"display:none\"></div>\n      "
+    , footer: "\n        <span></span>\n        <span><button type=\"button\" class=\"mini-btn\" data-action=\"close-size-settings\">✅ 完成</button></span>\n      "
+  });
+  createPicker({
+    id: "countPicker", mode: "drop"
+    , anchor: "btnCountPick"
+    , body: "\n        <label>选择生成数量</label>\n        <div class=\"pill-row\" id=\"countPills\"></div>\n      "
+    , footer: null
+  });
+  createPicker({
+    id: "descModelPicker", mode: "drop"
+    , anchor: "btnDescModel"
+    , title: "⚙️ 反推模型", closeAction: "close-desc-picker"
+    , body: "\n        <label>选择反推模型</label>\n        <div class=\"pill-row\" id=\"descPills\"></div>\n        <select id=\"descModel2\" hidden>\n          <option value=\"sensenova\">商汤 sensenova-6.8-flash-lite</option>\n          <option value=\"agnes\">Agnes 2.5 Flash</option>\n          <option value=\"ms\">魔搭 Qwen3.8-27B</option>\n        </select>\n      "
+    , footer: null
+  });
+  createPicker({
+    id: "promptLib", mode: "drop"
+    , anchor: "btnPromptLib"
+    , onBeforeOpen: function () { renderLib(); }
+    , title: "📜 提示词库", closeAction: "close-prompt-lib"
+    , body: "\n        <div class=\"lib-head\">\n          <span class=\"lib-note\">点击条目填入提示词</span>\n          <button type=\"button\" class=\"ghost lib-clear\" data-action=\"clear-lib\">清空全部</button>\n        </div>\n        <div id=\"libList\" class=\"lib-list\"></div>\n      "
+    , footer: "\n        <span id=\"libPickCount\" class=\"pick-count\"></span>\n        <span><button type=\"button\" class=\"mini-btn\" data-action=\"close-prompt-lib\">✅ 完成</button></span>\n      "
+  });
+  createPicker({
+    id: "videoSettings", mode: "modal"
+    , backdrop: true
+    , title: "🎬 视频生成设置", closeAction: "close-video-settings"
+    , body: "\n        <label>分辨率</label>\n        <div class=\"pill-row\" id=\"vSizePills\"></div>\n        <label class=\"mt-16\">时长（秒）</label>\n        <div class=\"pill-row\" id=\"vSecondsPills\"></div>\n      "
+    , footer: "\n        <span></span>\n        <span><button type=\"button\" class=\"mini-btn\" data-action=\"close-video-settings\">✅ 完成</button></span>\n      "
+  });
+
+
 // 文生图面板：把消息区滚到底部。#panel-image 是视口钉定的全宽内部滚动容器（body 不滚），
 // 滚到底要作用在 #panel-image 本身；image.js / batch.js 追加新消息后用它显示最新消息
 function scrollImagePanelToBottom() {
@@ -251,14 +367,8 @@ function scrollImagePanelToBottom() {
   if (panel) panel.scrollTo({ top: panel.scrollHeight, behavior: 'smooth' });
 }
 
-function openModelPicker() {
-  updatePickSummary();
-  openDrop(document.getElementById('modelPicker'), document.getElementById('btnModelPick'));
-}
-function closeModelPicker() {
-  closeDrop(document.getElementById('modelPicker'));
-  updatePickSummary(); // 关闭弹层时兜底刷新外部按钮数量
-}
+function openModelPicker() { getPicker('modelPicker').open(); }
+function closeModelPicker() { getPicker('modelPicker').close(); }
 function updatePickSummary() {
   const n = selectedModels().length;
   const modeTxt = singleMode ? '单选' : '多选';
@@ -512,8 +622,8 @@ function updateSizeSummary() {
   const s = document.getElementById('size').value;
   el.textContent = s || '—';
 }
-function openSizeSettings() { renderSizeMode(); openDrop(document.getElementById('sizeSettings'), document.getElementById('btnSizeSettings')); }
-function closeSizeSettings() { closeDrop(document.getElementById('sizeSettings')); }
+function openSizeSettings() { getPicker('sizeSettings').open(); }
+function closeSizeSettings() { getPicker('sizeSettings').close(); }
 
 // 数量独立按钮 + 弹层（参考即梦：工具栏「N张」按钮，点开选 1–8）
 function updateCountSummary() {
@@ -522,12 +632,12 @@ function updateCountSummary() {
   const c = document.getElementById('count').value;
   el.textContent = c + '张';
 }
-function openCountPicker() { openDrop(document.getElementById('countPicker'), document.getElementById('btnCountPick')); }
+function openCountPicker() { getPicker('countPicker').open(); }
 
 // 创作类型（文生图 t2i / 图生图 i2i）：图生图 = 批量图生图能力，输入框左侧出现参考图列
 let _genMode = (function () { try { return localStorage.getItem('genMode') || 't2i'; } catch (e) { return 't2i'; } })();
-function openModePicker() { openDrop(document.getElementById('modePicker'), document.getElementById('btnModePick')); }
-function closeModePicker() { closeDrop(document.getElementById('modePicker')); }
+function openModePicker() { getPicker('modePicker').open(); }
+function closeModePicker() { getPicker('modePicker').close(); }
 // 创作类型触发按钮图标：随选中模式切换为对应图标（与弹层内图标一致，尺寸匹配文字高度）
 const MODE_ICON_SVGS = {
   t2i: '<svg id="modeIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="width:1.32em;height:1.32em"><path d="M15 21 H7 A4 4 0 0 1 3 17 V7 A4 4 0 0 1 7 3 H17 A4 4 0 0 1 21 7 V12 L18.5 12 V7 A1.5 1.5 0 0 0 17 5.5 H7 A1.5 1.5 0 0 0 5.5 7 V17 A1.5 1.5 0 0 0 7 18.5 H15 Z"/><path d="M9 9 H14 A1 1 0 0 1 14 11 H9 A1 1 0 0 1 9 9 Z"/><path d="M9 13 H11 A1 1 0 0 1 11 15 H9 A1 1 0 0 1 9 13 Z"/><path d="M18.96 14.577a.727.727 0 0 1 1.34 0 4.577 4.577 0 0 0 2.395 2.413.737.737 0 0 1 0 1.352 4.577 4.577 0 0 0-2.395 2.413.727.727 0 0 1-1.34 0 4.578 4.578 0 0 0-2.395-2.413.738.738 0 0 1 0-1.352 4.577 4.577 0 0 0 2.394-2.413Z"/></svg>',
