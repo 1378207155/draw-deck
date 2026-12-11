@@ -1,3 +1,16 @@
+import { state } from './state.js';
+import { API_AGNES, API_CF, API_MS, API_SENSE, compressImage, currentSize, genLoaderHTML, getKey, getPicker, isAll, isCFKey, isMSKey, keyCFAccount, keyForModel, MODEL_AGNES_21, MODEL_AGNES_25, MODEL_CF_KLEIN_4B, MODEL_CF_KLEIN_9B, MODEL_SENSE, modelLabel, msModelId, PROMPT_MAX_AGNES, PROMPT_MAX_CF_FLUX, PROMPT_MAX_MS, promptLimitFor, refImageSupported, rerollLoader, saveKeysNow, scrollImagePanelToBottom, selectedModels, showErr, showToast, sleepStoppable, truncatePrompt, updateBtn } from './common.js';
+import { downloadImage, showRefLightbox } from './viewer.js';
+import { i2iGenerate, stopBatch } from './batch.js';
+
+// 图像面板初始化：依赖弹层 DOM（在 main.js 里于 common 建好弹层后调用）
+export function initImage() {
+  renderRefThumbs();
+  updateLibCount();
+}
+
+export { capRefImagesForMode, clearLib, clearRefImages, closePromptLib, composerMainBtn, DL_ICON, fillText, imgFailed, imgLoaded, imgUrl, openPromptLib, PREVIEW_ACT_BTN_HTML, REF_ACT_BTN_HTML, removeFromLib, removeRefImage, renderLib, reservedRatio, retrySlot, syncRefColVisibility, toggleRefView, triggerRefAdd, updatePromptCount, useAsRefImage, usePrompt, pruneRefForSelection };
+
 // ---------- 提示词输入（即梦式单输入框，无双栏翻译） ----------
 // 含中日韩表意字 / 假名 / 谚文即视为「非英文」（提示词库按内容判断语言用）
 function isZhText(t) {
@@ -34,9 +47,9 @@ function onPromptInput(lang) {
 // 输入框右下角主键：空闲=生成（上箭头），生成中=停止（方块）——同一个按钮两种状态
 const STOP_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>';
 function composerMainBtn() {
-  if (_genAbort) { stopGen(); return; }   // 生成中：点它 = 停止
-  if (window._i2iRunning) { stopBatch(); return; }  // 图生图批量生成中：点它 = 停止
-  if (typeof _genMode !== 'undefined' && _genMode === 'i2i') { i2iGenerate(); return; }  // 图生图：走批量能力
+  if (state._genAbort) { stopGen(); return; }   // 生成中：点它 = 停止
+  if (state._i2iRunning) { stopBatch(); return; }  // 图生图批量生成中：点它 = 停止
+  if (typeof state._genMode !== 'undefined' && state._genMode === 'i2i') { i2iGenerate(); return; }  // 图生图：走批量能力
   generate();
 }
 // Enter 发送（Shift+Enter 换行）；中文输入法选词期间的 Enter 不触发（isComposing 保护）；生成中/空提示词 Enter 不操作
@@ -47,9 +60,9 @@ function composerMainBtn() {
   ta.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      if (_genAbort) return;
-      if (window._i2iRunning) return;
-      if (typeof _genMode !== 'undefined' && _genMode === 'i2i') { i2iGenerate(); return; }
+      if (state._genAbort) return;
+      if (state._i2iRunning) return;
+      if (typeof state._genMode !== 'undefined' && state._genMode === 'i2i') { i2iGenerate(); return; }
       if (!ta.value.trim()) return;   // 空提示词：与禁用态的发送键一致，不弹错误
       generate();
     }
@@ -89,8 +102,8 @@ updatePromptCount();
 // Agnes：档位式 size（1K/2K/3K/4K）+ ratio 请求；精确 WxH 写法有 4096 边长上限，3K/4K 会超限被拒
 function agnesSizeFor(wxh) {
   try {
-    if (typeof sizeMode !== 'undefined' && sizeMode && sizeMode.res && sizeMode.ratio && sizeMode.ratio !== 'auto') {
-      return { size: sizeMode.res, ratio: sizeMode.ratio };
+    if (typeof state.sizeMode !== 'undefined' && state.sizeMode && state.sizeMode.res && state.sizeMode.ratio && state.sizeMode.ratio !== 'auto') {
+      return { size: state.sizeMode.res, ratio: state.sizeMode.ratio };
     }
   } catch (e) {}
   return { size: wxh, ratio: '' };
@@ -180,8 +193,8 @@ async function genOne(modelKey, prompt, size, k, signal) {
     fd.append('width', String(w));
     fd.append('height', String(h));
     // 参考图（图生图）：input_image_0 二进制，官方限制小于 512x512（refImageToBlob 自动缩放）
-    if (_refImage && !isAll()) {
-      fd.append('input_image_0', await refImageToBlob(_refImage, 512), 'ref.png');
+    if (state._refImage && !isAll()) {
+      fd.append('input_image_0', await refImageToBlob(state._refImage, 512), 'ref.png');
     }
     r = await fetch(endpoint, {
       method: 'POST',
@@ -226,12 +239,12 @@ async function genOne(modelKey, prompt, size, k, signal) {
     };
     // Fibo 是图像编辑模型，必须带参考图（image_url 接受 dataURL）；无参考图直接报错，不浪费一次请求
     if (modelKey === 'msFibo') {
-      if (!_refImage) throw new Error('Fibo 是图像编辑模型，需要参考图：请先在输入框左下角「＋」添加一张图片');
-      reqBody.image_url = _refImage;
+      if (!state._refImage) throw new Error('Fibo 是图像编辑模型，需要参考图：请先在输入框左下角「＋」添加一张图片');
+      reqBody.image_url = state._refImage;
     }
     // Qwen-Image-2.1 / MiniMax-H3-Image 支持参考图（图生图）：顶层 image_url 字段，值直接是 URL/Base64 字符串（单图）或字符串数组（多图）
-    if ((modelKey === 'msQwen21' || modelKey === 'msMmh3') && _refImage && !isAll()) {
-      reqBody.image_url = _refImage;
+    if ((modelKey === 'msQwen21' || modelKey === 'msMmh3') && state._refImage && !isAll()) {
+      reqBody.image_url = state._refImage;
     }
     const r = await fetch(endpoint, {
       method: 'POST',
@@ -248,14 +261,14 @@ async function genOne(modelKey, prompt, size, k, signal) {
     let netErr = 0;
     while (Date.now() - t0 < 180000) {
       await sleepStoppable(2500, signal);
-      if (window._stopGen) throw new Error('已停止');
+      if (state._stopGen) throw new Error('已停止');
       let pd = null;
       try {
         const pr = await fetch(baseUrl + '/ms/v1/tasks/' + tid, { headers: { 'Authorization': 'Bearer ' + k, 'X-ModelScope-Task-Type': 'image_generation' }, signal: signal });
         pd = await pr.json();
         netErr = 0;
       } catch (e) {
-        if (window._stopGen || (e && e.name === 'AbortError')) throw new Error('已停止');
+        if (state._stopGen || (e && e.name === 'AbortError')) throw new Error('已停止');
         if (++netErr >= 4) throw new Error('魔搭轮询网络失败：' + e.message);
         continue;
       }
@@ -276,12 +289,12 @@ async function genOne(modelKey, prompt, size, k, signal) {
   let modelName, endpoint, body;
   if (sense) {
     modelName = MODEL_SENSE;
-    const hasRef = !!( _refImage && !isAll() );
+    const hasRef = !!( state._refImage && !isAll() );
     // 参考图（图生图）走独立的 /images/edits 端点；纯文生图走 /images/generations
     endpoint = baseUrl + '/v1/images/' + (hasRef ? 'edits' : 'generations');
     body = { model: modelName, prompt, size, watermark: false, prompt_extend: true, response_format: 'url' };
     // 参考图：images 对象数组，每项含 image_url，第 1 张为主编辑图（最多 5 张）；商汤只认 png/jpeg，先转 PNG
-    if (hasRef) body.images = [{ image_url: await toPngDataUrl(_refImage) }];
+    if (hasRef) body.images = [{ image_url: await toPngDataUrl(state._refImage) }];
   } else {   // agnes
     modelName = modelKey === 'agnes25' ? MODEL_AGNES_25 : MODEL_AGNES_21;
     // 直连上游走 /v1/，走同源转发走 /agnes/v1/（Functions 去掉 /agnes 前缀）
@@ -293,7 +306,7 @@ async function genOne(modelKey, prompt, size, k, signal) {
     body = { model: modelName, prompt, size: ag.size, extra_body: { response_format: 'url' } };
     if (ag.ratio) body.ratio = ag.ratio;
     // 参考图（图生图/多图合成，Agnes 2.0 支持）——仅单模型模式生效，全部模式不传参考图
-    if (_refImage && !isAll()) body.extra_body.image = [_refImage];
+    if (state._refImage && !isAll()) body.extra_body.image = [state._refImage];
   }
   const hdrs = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + k };
   let resp = await fetch(endpoint, {
@@ -399,7 +412,7 @@ async function retrySlot(mk, idx) {
   if (!ctx || !ctx.models[mk]) return;
   const m = ctx.models[mk];
   const slot = m.slots[idx];
-  if (!slot || window._stopGen) return;
+  if (!slot || state._stopGen) return;
   slot.classList.remove('error', 'loaded');   // 清除之前的状态，让转圈显示出来
   const ratio = reservedRatio(mk, ctx.size);
   slot.innerHTML = slotSkeleton(idx, ratio, '图片 ' + (idx+1) + ' 重试中…');
@@ -418,7 +431,7 @@ async function poolRun(items, limit, worker) {
   const n = Math.min(limit, items.length);
   async function loop() {
     while (true) {
-      if (window._stopGen) return;
+      if (state._stopGen) return;
       const i = next++;
       if (i >= items.length) return;
       await worker(i);
@@ -452,7 +465,7 @@ async function generate() {
   const result = document.getElementById('result');
 
   // 只生成勾选且已填 Key 的模型（缺 Key 的跳过，并明确提示）
-  // 必须在切换停止键之前检查：否则此处提前 return 会遗留 _genAbort，主键卡在停止态
+  // 必须在切换停止键之前检查：否则此处提前 return 会遗留 state._genAbort，主键卡在停止态
   const allSel = selectedModels();
   const models = allSel.filter(mk => keyForModel(mk));
   const skipped = allSel.filter(mk => !keyForModel(mk));
@@ -463,11 +476,11 @@ async function generate() {
   // 圆形主键切换为停止键（方块图标，不再禁用——要点它能停）
   btn.innerHTML = STOP_ICON;
   btn.setAttribute('data-tip', '停止生成');
-  window._stopGen = false;
-  _genAbort = new AbortController();
+  state._stopGen = false;
+  state._genAbort = new AbortController();
 
   // 一次性生成多张，串行避免速率限制，先生成先展示
-  const TOTAL = Math.max(1, _countSel || 1);
+  const TOTAL = Math.max(1, state._countSel || 1);
   const secs = {};
   // 聊天式：每次生成追加一条消息（提示词 + 图片网格），保留历史不清空
   const msg = document.createElement('div');
@@ -516,31 +529,31 @@ async function generate() {
     return (mk === 'agnes21' || mk === 'agnes25') ? 2 : 1;
   }
   await Promise.all(models.map(async (mk) => {
-    if (window._stopGen) return;
+    if (state._stopGen) return;
     const m = _lastCtx.models[mk];
     const slots = m.slots;
     const ratio = reservedRatio(mk, size);
     await poolRun(slots, modelConcurrency(mk), async (i) => {
-      if (window._stopGen) {
+      if (state._stopGen) {
         slots[i].remove();
         return;
       }
       slots[i].innerHTML = slotSkeleton(i, ratio, '图片 ' + (i+1) + ' 生成中…');
       let url = null;
       try {
-        url = await genOne(mk, prompt, size, m.key, _genAbort.signal);
+        url = await genOne(mk, prompt, size, m.key, state._genAbort.signal);
       } catch (e1) {
-        if (window._stopGen || (e1 && e1.name === 'AbortError')) { slots[i].remove(); return; }
+        if (state._stopGen || (e1 && e1.name === 'AbortError')) { slots[i].remove(); return; }
         if (e1 && e1._rateLimit) {
           // 限流（如上游 IPM/RPM 配额）：等满一分钟窗口再重试，最多 2 次（65s / 再 45s）
           let done = false;
           for (let attempt = 1; attempt <= 2 && !done; attempt++) {
             const waitSec = attempt === 1 ? 65 : 45;
             slots[i].innerHTML = slotSkeleton(i, ratio, '图片 ' + (i+1) + ' 上游限流，等待 ' + waitSec + ' 秒后自动重试…');
-            await sleepStoppable(waitSec * 1000, _genAbort.signal);
-            if (window._stopGen) { slots[i].remove(); return; }
+            await sleepStoppable(waitSec * 1000, state._genAbort.signal);
+            if (state._stopGen) { slots[i].remove(); return; }
             try {
-              url = await genOne(mk, prompt, size, m.key, _genAbort.signal);
+              url = await genOne(mk, prompt, size, m.key, state._genAbort.signal);
               done = true;
             } catch (e2) {
               if (!(e2 && e2._rateLimit)) {
@@ -560,7 +573,7 @@ async function generate() {
         } else {
           // 非限流：保持原有「立即重试一次」逻辑（网络抖动/上游偶发 5xx 常见）
           try {
-            url = await genOne(mk, prompt, size, m.key, _genAbort.signal);
+            url = await genOne(mk, prompt, size, m.key, state._genAbort.signal);
           } catch (e2) {
             slots[i].innerHTML = renderFail(mk, i, e2);
             slots[i].classList.add('error');
@@ -572,32 +585,32 @@ async function generate() {
       slots[i].innerHTML = renderSlot(i, url, ratio);
       okCount++;
     });
-    if (window._stopGen) {
+    if (state._stopGen) {
       slots.forEach(s => { if (!s.querySelector('img')) s.remove(); });
     }
   }));
 
   // 停止且没生成任何图片时，移除空的消息
-  if (window._stopGen && okCount === 0 && failCount === 0) {
+  if (state._stopGen && okCount === 0 && failCount === 0) {
     msg.remove();
   }
 
   // 完成提示条已移除（即梦式界面，保持结果区干净）
 
-  _genAbort = null;
+  state._genAbort = null;
   btn.disabled = false; updateBtn();   // 主键恢复为发送箭头
 }
 
 function stopGen() {
-  window._stopGen = true;
-  if (_genAbort) { try { _genAbort.abort(); } catch (e) {} }
+  state._stopGen = true;
+  if (state._genAbort) { try { state._genAbort.abort(); } catch (e) {} }
   const sb = document.getElementById('btnGen');
   sb.disabled = true; sb.title = '正在停止…';   // 停止中：禁用防重复点击，generate() 收尾时恢复
 }
 
 // ---------- 参考图（Agnes 图生图，文生图/图生图通用；文生图最多一张） ----------
 // 即梦式：点输入框左下角「＋」选择，或直接把图片拖进大输入框；选中后在左侧相册列以拍立得卡片显示
-let _refImage = null; // dataURL
+
 const refFileInput = document.getElementById('refFile');
 refFileInput.addEventListener('change', () => { if (refFileInput.files.length) addRefImages(refFileInput.files, 1); });   // 兜底：遗留单选框，正常走 refFile2 的卡片式添加
 const composerEl = document.getElementById('composer');
@@ -607,50 +620,50 @@ if (composerEl) {
   composerEl.addEventListener('drop', e => {
     const files = e.dataTransfer.files;
     if (!files.length) return;
-    if (typeof _genMode !== 'undefined' && _genMode === 'i2i') {
+    if (typeof state._genMode !== 'undefined' && state._genMode === 'i2i') {
       addRefImages(files);   // 图生图：多图
     } else {
       addRefImages(files, 1);   // 文生图：图生图式添加，但最多一张
     }
   });
 }
-// 文生图：相册里唯一的参考图同步到 _refImage（Agnes 图生图生成用）；图生图模式不占用 _refImage
+// 文生图：相册里唯一的参考图同步到 state._refImage（Agnes 图生图生成用）；图生图模式不占用 state._refImage
 function syncRefImageFromAlbum() {
-  if (typeof _genMode !== 'undefined' && _genMode === 'i2i') return;
-  _refImage = refImages.length ? refImages[0].url : null;
+  if (typeof state._genMode !== 'undefined' && state._genMode === 'i2i') return;
+  state._refImage = state.refImages.length ? state.refImages[0].url : null;
 }
 function clearRefImage(ev) {
   if (ev) ev.stopPropagation();
   refFileInput.value = '';
-  if (typeof _genMode !== 'undefined' && _genMode !== 'i2i') clearRefImages();   // 文生图：参考图存于相册，一并清空（内部同步 _refImage=null）
-  else _refImage = null;
+  if (typeof state._genMode !== 'undefined' && state._genMode !== 'i2i') clearRefImages();   // 文生图：参考图存于相册，一并清空（内部同步 state._refImage=null）
+  else state._refImage = null;
 }
 // 参考图只在「单选 Agnes / 商汤 / Qwen-Image / Fibo / CF Klein」时生效；勾为多选或选了其它模型时静默清除（按用户要求：移除且不提示）
 function pruneRefForSelection() {
-  if (!_refImage) return;
+  if (!state._refImage) return;
   const sels = selectedModels();
   const singleRef = sels.length === 1 && (sels[0] === 'agnes21' || sels[0] === 'agnes25' || sels[0] === 'msFibo' || sels[0] === 'sensenova' || sels[0] === 'msQwen21' || sels[0] === 'msMmh3' || sels[0] === 'cfKlein4b' || sels[0] === 'cfKlein9b');
   if (!singleRef) clearRefImage();
 }
 
 // ---------- 图生图：参考图相册堆叠（即梦式：拍立得卡片随机微斜、悬浮展开、查看全部） ----------
-const refImages = []; // { url, rotate }
+
 let refExpandTimer = null;
 
 // 相册列显示：图生图始终显示；文生图与图生图一致——模型支持参考图时就有卡片添加位（最多一张）
 function syncRefColVisibility() {
   const refCol = document.getElementById('refCol');
   if (!refCol) return;
-  const i2i = typeof _genMode !== 'undefined' && _genMode === 'i2i';
-  const ok = i2i || refImages.length > 0 || (typeof refImageSupported === 'function' && refImageSupported());
+  const i2i = typeof state._genMode !== 'undefined' && state._genMode === 'i2i';
+  const ok = i2i || state.refImages.length > 0 || (typeof refImageSupported === 'function' && refImageSupported());
   refCol.style.display = ok ? '' : 'none';
 }
 
 // 文生图最多一张参考图：从图生图切回文生图时，多余的裁掉
 function capRefImagesForMode() {
-  if (typeof _genMode === 'undefined' || _genMode === 'i2i') return;
-  if (refImages.length > 1) {
-    refImages.length = 1;
+  if (typeof state._genMode === 'undefined' || state._genMode === 'i2i') return;
+  if (state.refImages.length > 1) {
+    state.refImages.length = 1;
     syncRefImageFromAlbum();
     renderRefThumbs();
   }
@@ -658,7 +671,7 @@ function capRefImagesForMode() {
 const refFileInput2 = document.getElementById('refFile2');
 if (refFileInput2) {
   refFileInput2.addEventListener('change', () => {
-    const max = (typeof _genMode !== 'undefined' && _genMode !== 'i2i') ? 1 : undefined;   // 文生图：最多一张
+    const max = (typeof state._genMode !== 'undefined' && state._genMode !== 'i2i') ? 1 : undefined;   // 文生图：最多一张
     if (refFileInput2.files.length) addRefImages(refFileInput2.files, max);
     refFileInput2.value = '';
   });
@@ -672,13 +685,13 @@ async function addRefImages(files, max) {
   let list = Array.from(files).filter(f => f.type.startsWith('image/'));
   if (!list.length) return;
   if (max) {   // 文生图：上限 1 张，达到上限时用新图替换
-    if (refImages.length >= max) refImages.length = 0;
-    list = list.slice(0, max - refImages.length);
+    if (state.refImages.length >= max) state.refImages.length = 0;
+    list = list.slice(0, max - state.refImages.length);
   }
   for (const f of list) {
     try {
       const url = await compressImage(f, 1024, 0.9);
-      refImages.push({ url: url, rotate: (Math.random() * 6 - 3).toFixed(1) + 'deg' });
+      state.refImages.push({ url: url, rotate: (Math.random() * 6 - 3).toFixed(1) + 'deg' });
     } catch (e) { /* 跳过 */ }
   }
   syncRefImageFromAlbum();
@@ -687,13 +700,13 @@ async function addRefImages(files, max) {
   if (typeof updateBtn === 'function') updateBtn();   // 加图后刷新生成键可用状态
 }
 function removeRefImage(i) {
-  refImages.splice(i, 1);
+  state.refImages.splice(i, 1);
   syncRefImageFromAlbum();
   renderRefThumbs();
   if (typeof updateBtn === 'function') updateBtn();
 }
 function clearRefImages() {
-  refImages.length = 0;
+  state.refImages.length = 0;
   syncRefImageFromAlbum();
   toggleRefView(false);
   renderRefThumbs();
@@ -708,14 +721,14 @@ function toggleRefView(show) {
 function renderRefGrid() {
   const body = document.getElementById('refGridBody');
   if (!body) return;
-  let html = refImages.map(function (item, index) {
+  let html = state.refImages.map(function (item, index) {
     return '<div class="ref-view-item"><img src="' + item.url + '" alt="参考图 ' + (index + 1) + '"><button type="button" class="delete-btn" aria-label="移除" data-action="remove-ref" data-index="' + index + '">✕</button></div>';
   }).join('');
   html += '<div class="ref-view-add" role="button" tabindex="0" aria-label="添加参考图" data-tip="上传参考内容" data-action="add-ref"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></div>';
   body.innerHTML = html;
   // 点击图片预览大图（多张参考图可左右切换）；✕ 删除按钮独立，不受影响
   body.querySelectorAll('.ref-view-item img').forEach(function (img, i) {
-    img.onclick = function () { if (refImages[i]) showRefLightbox(refImages.map(r => r.url), refImages[i].url); };
+    img.onclick = function () { if (state.refImages[i]) showRefLightbox(state.refImages.map(r => r.url), state.refImages[i].url); };
   });
 }
 function renderRefThumbs() {
@@ -727,7 +740,7 @@ function renderRefThumbs() {
   box.innerHTML = '';
   renderRefGrid();
 
-  const count = refImages.length;
+  const count = state.refImages.length;
   if (count === 0) {
     const ph = document.createElement('div');
     ph.className = 'ref-empty';
@@ -750,7 +763,7 @@ function renderRefThumbs() {
   stack.id = 'albumStack';
   stack.style.setProperty('--count', count);
 
-  refImages.forEach(function (item, index) {
+  state.refImages.forEach(function (item, index) {
     const shift = Math.min(count - 1 - index, MAX_STACK_DEPTH);
     const isReplaced = (count > 2 && index === 1);
 
@@ -766,7 +779,7 @@ function renderRefThumbs() {
     img.decoding = 'async';
     d.appendChild(img);
     // 点击拍立得卡片预览大图（多张参考图可左右切换；✕ / 查看全部 有独立 stopPropagation，不受影响）
-    d.onclick = function () { showRefLightbox(refImages.map(r => r.url), item.url); };
+    d.onclick = function () { showRefLightbox(state.refImages.map(r => r.url), item.url); };
 
     if (isReplaced) {
       const ec = document.createElement('div');
@@ -818,7 +831,6 @@ function renderRefThumbs() {
     refExpandTimer = null;
   }, 350);
 }
-renderRefThumbs();
 
 // ---------- 悬停操作条（右下角：用作参考图 / 下载原图） ----------
 // 按钮拆成常量：灵感画廊卡片（init.js）复用「用作参考图」「预览大图」按钮
@@ -831,14 +843,14 @@ const SLOT_ACTS_HTML = '<div class="slot-acts">' + REF_ACT_BTN_HTML + DL_ACT_BTN
 // 模型不支持时由 pruneRefForSelection 静默移除，此时给警告提示；成功不提示）
 function useAsRefImage(url) {
   if (!url) return;
-  const max = (typeof _genMode !== 'undefined' && _genMode !== 'i2i') ? 1 : undefined;
-  if (max && refImages.length >= max) refImages.length = 0;
-  refImages.push({ url: url, rotate: (Math.random() * 6 - 3).toFixed(1) + 'deg' });
+  const max = (typeof state._genMode !== 'undefined' && state._genMode !== 'i2i') ? 1 : undefined;
+  if (max && state.refImages.length >= max) state.refImages.length = 0;
+  state.refImages.push({ url: url, rotate: (Math.random() * 6 - 3).toFixed(1) + 'deg' });
   syncRefImageFromAlbum();
   if (typeof pruneRefForSelection === 'function') pruneRefForSelection();
   renderRefThumbs();
   if (typeof updateBtn === 'function') updateBtn();
-  if (!refImages.length) showToast({ type: 'warning', title: '当前模型不支持参考图' });
+  if (!state.refImages.length) showToast({ type: 'warning', title: '当前模型不支持参考图' });
 }
 
 function imgLoaded(img) {
@@ -970,4 +982,3 @@ function libEnsureZh(idx, item) {
   const rows = document.getElementById('libList').querySelectorAll('.lib-text');
   if (rows[idx] && rows[idx].textContent === t) rows[idx].textContent = t;
 }
-updateLibCount();

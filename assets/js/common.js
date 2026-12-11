@@ -1,3 +1,9 @@
+import { state, _ssGet, _ssSet, _ssGetJson, _ssSetJson } from './state.js';
+import { capRefImagesForMode, pruneRefForSelection, renderLib, syncRefColVisibility, updatePromptCount } from './image.js';
+import { VIDEO_MODEL_LIST, vPickRefresh } from './video.js';
+
+export { API_AGNES, API_CF, API_MS, API_SENSE, applySingleKeepOne, bindPills, checkAllModels, closeModelPicker, closeSizeSettings, compressImage, currentSize, genLoaderHTML, getKey, getPicker, isAll, isCFKey, isMSKey, keyAgnes, keyCFAccount, keyForModel, keyMS, keySense, loadScript, modelAbbr, modelLabel, MODEL_AGNES_21, MODEL_AGNES_25, MODEL_CF_KLEIN_4B, MODEL_CF_KLEIN_9B, MODEL_SENSE, msModelId, openCountPicker, openModelPicker, openModePicker, openSizeSettings, PROMPT_MAX_AGNES, PROMPT_MAX_CF_FLUX, PROMPT_MAX_MS, promptLimitFor, refImageSupported, rerollLoader, restoreCount, restoreModels, restoreSize, saveKeysNow, scrollImagePanelToBottom, selectedModels, setMode, showErr, showToast, sleepStoppable, switchTab, TAB_KEYS, toggleKeyUI, truncatePrompt, updateBtn, updatePickSummary };
+
 const API_SENSE = "https://token.sensenova.cn";
 const MODEL_SENSE = "sensenova-u1.6-lite";
 const MODEL_AGNES_21 = "agnes-image-2.1-flash";
@@ -52,17 +58,14 @@ function switchTab(key, el) {
 }
 
 // ---------- 会话状态持久化（刷新不丢：提示词 / 模型勾选 / 尺寸 / 数量 / 反推模型） ----------
-function _ssGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-function _ssSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
-function _ssGetJson(k) { try { return JSON.parse(_ssGet(k) || 'null'); } catch (e) { return null; } }
-function _ssSetJson(k, v) { _ssSet(k, JSON.stringify(v)); }
+
 
 // ---------- 生成中止：AbortController 取消进行中的 fetch；睡眠可被停止打断 ----------
-let _genAbort = null;
+
 // 可中断 sleep：期间每 ≤250ms 采样一次，stopped() 或 signal 被中止就立即结束。
 // 图片生成传 AbortController；视频生成额外传 () => _videoStopped。
 function sleepStoppable(ms, signal, stopped) {
-  const stopped_ = stopped || function () { return window._stopGen; };
+  const stopped_ = stopped || function () { return state._stopGen; };
   return new Promise(function (resolve) {
     if (stopped_() || (signal && signal.aborted)) return resolve();
     const end = Date.now() + ms;
@@ -442,7 +445,7 @@ function bindPills(container, source) {
 }
 
 // ---------- 生成设置：即梦式「画面比例 + 分辨率 + 尺寸」 ----------
-// 尺寸「选择态」由 sizeMode（比例+分辨率）+ currentSizeList() 推导，具体像素值用 currentSize() 读取（纯 JS，无隐藏下拉）
+// 尺寸「选择态」由 state.sizeMode（比例+分辨率）+ currentSizeList() 推导，具体像素值用 currentSize() 读取（纯 JS，无隐藏下拉）
 // 并吸附到勾选模型支持的最接近档位（保证发给上游的值一定合法）
 const SIZE_RATIOS = [
   { id: 'auto', label: '智能', base: 0 },
@@ -461,7 +464,7 @@ const SIZE_RES = [
   { id: '3K', label: '3K', mul: 3 },
   { id: '4K', label: '4K', mul: 4 }
 ];
-let sizeMode = { ratio: 'auto', res: '2K', cw: 1536, ch: 1536 };
+
 let _sizeModelNote = '';
 
 function clampSizeV(v) {
@@ -508,7 +511,7 @@ function targetSizeFor(mode) {
 function currentSize() {
   const list = currentSizeList();
   if (!list.length) return '';
-  const v = targetSizeFor(sizeMode);
+  const v = targetSizeFor(state.sizeMode);
   return (list.indexOf(v) >= 0) ? v : (list[0] || '');
 }
 // 旧版 size_sel 迁移：反查最接近的「比例+分辨率」组合
@@ -537,7 +540,7 @@ function renderSizeMode() {
   const resRow = document.getElementById('resRow');
   if (!ratioRow || !resRow) return;
   ratioRow.innerHTML = SIZE_RATIOS.map(function (r) {
-    const active = sizeMode.ratio === r.id;
+    const active = state.sizeMode.ratio === r.id;
     let ico;
     if (r.id === 'auto') {
       ico = '<span class="ratio-ico"><i class="rbox rbox-auto"></i></span>';
@@ -552,13 +555,13 @@ function renderSizeMode() {
   }).join('');
   ratioRow.querySelectorAll('.ratio-item').forEach(function (b) {
     b.addEventListener('click', function () {
-      if (sizeMode.ratio === b.dataset.ratio) return;
-      sizeMode.ratio = b.dataset.ratio;
+      if (state.sizeMode.ratio === b.dataset.ratio) return;
+      state.sizeMode.ratio = b.dataset.ratio;
       applySizeMode();
     });
   });
   // 分辨率胶囊：隐藏「与更低档位吸附到同一尺寸」的档位（如 msKrea2 上限 2048，3K/4K 会与 2K 相同，不显示）
-  const calcRatio = (sizeMode.ratio && sizeMode.ratio !== 'auto') ? sizeMode.ratio : '1:1';
+  const calcRatio = (state.sizeMode.ratio && state.sizeMode.ratio !== 'auto') ? state.sizeMode.ratio : '1:1';
   let prevResSize = null;
   const hiddenRes = {};
   SIZE_RES.forEach(function (r) {
@@ -567,20 +570,20 @@ function renderSizeMode() {
     prevResSize = t;
   });
   // 当前选中的分辨率若被隐藏，回退到最高可见档并同步尺寸/摘要
-  if (hiddenRes[sizeMode.res]) {
+  if (hiddenRes[state.sizeMode.res]) {
     for (let i = SIZE_RES.length - 1; i >= 0; i--) {
-      if (!hiddenRes[SIZE_RES[i].id]) { sizeMode.res = SIZE_RES[i].id; break; }
+      if (!hiddenRes[SIZE_RES[i].id]) { state.sizeMode.res = SIZE_RES[i].id; break; }
     }
     updateSizeSummary();
     saveSizeMode();
   }
   resRow.innerHTML = SIZE_RES.filter(function (r) { return !hiddenRes[r.id]; }).map(function (r) {
-    return '<button type="button" class="res-item' + (sizeMode.res === r.id ? ' active' : '') + '" data-res="' + r.id + '">' + r.label + '</button>';
+    return '<button type="button" class="res-item' + (state.sizeMode.res === r.id ? ' active' : '') + '" data-res="' + r.id + '">' + r.label + '</button>';
   }).join('');
   resRow.querySelectorAll('.res-item').forEach(function (b) {
     b.addEventListener('click', function () {
-      if (sizeMode.res === b.dataset.res) return;
-      sizeMode.res = b.dataset.res;
+      if (state.sizeMode.res === b.dataset.res) return;
+      state.sizeMode.res = b.dataset.res;
       applySizeMode();
     });
   });
@@ -591,16 +594,16 @@ function applySizeMode() {
   updateSizeHint();
   updateSizeSummary();   // 工具条「生成设置 WxH · N」摘要同步刷新
 }
-function saveSizeMode() { _ssSetJson('size_mode', sizeMode); }
+function saveSizeMode() { _ssSetJson('size_mode', state.sizeMode); }
 
 // 数量（1–8）：纯 JS 状态，胶囊按钮只作视图（数据与视图分离）
-let _countSel = 3;
+
 const countPillsEl = document.getElementById('countPills');
 let countPillsSync = null;
 if (countPillsEl) {
   countPillsSync = bindPills(countPillsEl, {
-    get: function () { return String(_countSel); },
-    set: function (v) { _countSel = Math.min(8, Math.max(1, parseInt(v, 10) || 1)); saveCount(); updateBtn(); },
+    get: function () { return String(state._countSel); },
+    set: function (v) { state._countSel = Math.min(8, Math.max(1, parseInt(v, 10) || 1)); saveCount(); updateBtn(); },
     options: function () { return [1, 2, 3, 4, 5, 6, 7, 8].map(function (n) { return { value: String(n), label: String(n) }; }); },
     onSync: function () { updateSizeSummary(); updateCountSummary(); }
   });
@@ -619,12 +622,12 @@ function closeSizeSettings() { getPicker('sizeSettings').close(); }
 function updateCountSummary() {
   const el = document.getElementById('countSummary');
   if (!el) return;
-  el.textContent = _countSel + '张';
+  el.textContent = state._countSel + '张';
 }
 function openCountPicker() { getPicker('countPicker').open(); }
 
 // 创作类型（文生图 t2i / 图生图 i2i）：图生图 = 批量图生图能力，输入框左侧出现参考图列
-let _genMode = (function () { try { return localStorage.getItem('genMode') || 't2i'; } catch (e) { return 't2i'; } })();
+
 function openModePicker() { getPicker('modePicker').open(); }
 function closeModePicker() { getPicker('modePicker').close(); }
 // 创作类型触发按钮图标：随选中模式切换为对应图标（与弹层内图标一致，尺寸匹配文字高度）
@@ -636,22 +639,22 @@ function setModeIcon() {
   const old = document.getElementById('modeIcon');
   if (!old) return;
   const tmp = document.createElement('div');
-  tmp.innerHTML = MODE_ICON_SVGS[_genMode] || MODE_ICON_SVGS.t2i;
+  tmp.innerHTML = MODE_ICON_SVGS[state._genMode] || MODE_ICON_SVGS.t2i;
   old.replaceWith(tmp.firstElementChild);
 }
 function setMode(m) {
-  _genMode = (m === 'i2i') ? 'i2i' : 't2i';
-  try { localStorage.setItem('genMode', _genMode); } catch (e) {}
-  document.getElementById('modeSummary').textContent = (_genMode === 'i2i') ? '图生图' : '文生图';
+  state._genMode = (m === 'i2i') ? 'i2i' : 't2i';
+  try { localStorage.setItem('genMode', state._genMode); } catch (e) {}
+  document.getElementById('modeSummary').textContent = (state._genMode === 'i2i') ? '图生图' : '文生图';
   setModeIcon();
   document.querySelectorAll('#modePicker .mode-item').forEach(function (b) {
-    b.classList.toggle('active', b.dataset.mode === _genMode);
+    b.classList.toggle('active', b.dataset.mode === state._genMode);
   });
   applyGenMode();
   closeModePicker();
 }
 function applyGenMode() {
-  const i2i = _genMode === 'i2i';
+  const i2i = state._genMode === 'i2i';
   // 相册列：图生图始终显示；文生图与图生图一致，模型支持参考图时就有卡片添加位（文生图最多一张）
   if (typeof syncRefColVisibility === 'function') syncRefColVisibility();
   else {
@@ -674,10 +677,10 @@ function applyGenMode() {
 // 初始化：恢复模式按钮文案 + 应用模式
 (function initGenMode() {
   const el = document.getElementById('modeSummary');
-  if (el) el.textContent = (_genMode === 'i2i') ? '图生图' : '文生图';
+  if (el) el.textContent = (state._genMode === 'i2i') ? '图生图' : '文生图';
   setModeIcon();
   document.querySelectorAll('#modePicker .mode-item').forEach(function (b) {
-    b.classList.toggle('active', b.dataset.mode === _genMode);
+    b.classList.toggle('active', b.dataset.mode === state._genMode);
   });
   applyGenMode();
 })();
@@ -846,10 +849,10 @@ const GEN_LOADERS = [
   '<div class="gl-orbit"><span>L</span><span>O</span><span>A</span><span>D</span><span>.</span></div>',
   '<div class="gl-hdots"><span></span><span></span><span></span></div>'
 ];
-window._loaderStyle = Math.floor(Math.random() * GEN_LOADERS.length);
-function genLoaderHTML() { return GEN_LOADERS[window._loaderStyle]; }
+let _loaderStyle = Math.floor(Math.random() * GEN_LOADERS.length);
+function genLoaderHTML() { return GEN_LOADERS[_loaderStyle]; }
 // 每次生成开始时重新随机一种，本次生成的所有格子统一用它
-function rerollLoader() { window._loaderStyle = Math.floor(Math.random() * GEN_LOADERS.length); }
+function rerollLoader() { _loaderStyle = Math.floor(Math.random() * GEN_LOADERS.length); }
 
 function saveModels() { _ssSetJson('sel_models', selectedModels()); }
 function restoreModels() {
@@ -866,26 +869,26 @@ function restoreSize() {
     const v = _ssGet('size_sel');
     if (v && /^\d{2,4}x\d{2,4}$/.test(v)) mode = bestPairFor(v);
   }
-  if (validMode || mode) sizeMode = mode;
+  if (validMode || mode) state.sizeMode = mode;
   saveSizeMode();
   renderSizeMode();
   updateSizeHint();
 }
-function saveCount() { _ssSet('count_sel', String(_countSel)); }
+function saveCount() { _ssSet('count_sel', String(state._countSel)); }
 function restoreCount() {
   const v = _ssGet('count_sel');
-  if (v) { const n = parseInt(v, 10); if (n >= 1 && n <= 8) { _countSel = n; updateBtn(); } }   // 胶囊只提供 1–8
+  if (v) { const n = parseInt(v, 10); if (n >= 1 && n <= 8) { state._countSel = n; updateBtn(); } }   // 胶囊只提供 1–8
   if (countPillsSync) countPillsSync();
 }
 
 function updateBtn() {
   const btn = document.getElementById('btnGen');
-  if (_genAbort) return;   // 生成中主键处于停止态，别把方块图标盖回箭头
-  if (window._i2iRunning) return;   // 图生图批量生成中主键处于停止态
+  if (state._genAbort) return;   // 生成中主键处于停止态，别把方块图标盖回箭头
+  if (state._i2iRunning) return;   // 图生图批量生成中主键处于停止态
   const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>';
   // 图生图：只要有参考图即可生成（提示词由反推自动生成，非必需）
-  if (_genMode === 'i2i') {
-    const hasRef = (function () { try { return refImages.length > 0; } catch (e) { return false; } })();
+  if (state._genMode === 'i2i') {
+    const hasRef = (function () { try { return state.refImages.length > 0; } catch (e) { return false; } })();
     btn.disabled = !hasRef;
     if (!hasRef) { btn.setAttribute('data-tip', '请先添加参考图'); return; }
     btn.removeAttribute('data-tip');   // 可用态不显示提示

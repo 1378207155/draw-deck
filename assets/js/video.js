@@ -1,3 +1,66 @@
+import { state } from './state.js';
+import { API_AGNES, applySingleKeepOne, bindPills, compressImage, getPicker, keyForModel, loadScript, saveKeysNow, showErr, sleepStoppable } from './common.js';
+import { DL_ICON } from './image.js';
+import { showLightbox } from './viewer.js';
+
+// 视频面板初始化：依赖弹层 DOM（在 main.js 里于 common 建好弹层后调用）
+export function initVideo() {
+  // 单选/多选开关
+  const vModeSwitchEl = document.getElementById('vModeSwitch');
+  try { vSingleMode = localStorage.getItem('v_single_mode') === '1'; } catch (e) { vSingleMode = false; }
+  if (vModeSwitchEl) {
+    vModeSwitchEl.checked = !vSingleMode;
+    vModeSwitchEl.addEventListener('change', function () {
+      vSingleMode = !vModeSwitchEl.checked;
+      try { localStorage.setItem('v_single_mode', vSingleMode ? '1' : '0'); } catch (e) {}
+      if (vSingleMode) vApplySingleKeepOne();
+      vPickRefresh(); vSaveModels();
+    });
+  }
+  if (vSingleMode) vApplySingleKeepOne();
+
+  // 勾选监听
+  document.querySelectorAll('input.v-model-check').forEach(b => b.addEventListener('change', function () {
+    if (vSingleMode) {
+      if (b.checked) { document.querySelectorAll('input.v-model-check').forEach(o => { if (o !== b) o.checked = false; }); }
+      else if (!document.querySelector('input.v-model-check:checked')) { b.checked = true; }
+    }
+    vPickRefresh(); vSaveModels();
+  }));
+
+  vRestoreModels();
+  vPickRefresh();
+
+  // 分辨率/时长胶囊
+  const vSizePillsEl = document.getElementById('vSizePills');
+  const vSecondsPillsEl = document.getElementById('vSecondsPills');
+  if (vSizePillsEl) {
+    vSizePillsSync = bindPills(vSizePillsEl, {
+      get: function () { return _vSizeSel; },
+      set: function (v) { _vSizeSel = v; try { localStorage.setItem('v_size_sel', v); } catch (e) {} },
+      options: function () { return _vSizeList.map(function (v) { return { value: v, label: (v === 'auto' ? '自动（各模型默认档位）' : v) }; }); },
+      onSync: updateVideoSummary
+    });
+  }
+  if (vSecondsPillsEl) {
+    vSecondsPillsSync = bindPills(vSecondsPillsEl, {
+      get: function () { return _vSecondsSel; },
+      set: function (v) { _vSecondsSel = v; try { localStorage.setItem('v_seconds_sel', v); } catch (e) {} },
+      options: function () { return _vSecondsList.map(function (v) { return { value: v, label: v }; }); },
+      onSync: updateVideoSummary
+    });
+  }
+
+  // 先读上次选择，再建选项，恢复选择
+  try { _vSizeSel = localStorage.getItem('v_size_sel'); _vSecondsSel = localStorage.getItem('v_seconds_sel'); } catch (e) {}
+  updateVideoSizeOptions();
+  updateVideoSecondsOptions();
+  if (vSizePillsSync) vSizePillsSync();
+  if (vSecondsPillsSync) vSecondsPillsSync();
+}
+
+export { addVideoScene, checkAllVideoModels, clearVideoRefImage, closeCharPicker, closeVideoPicker, closeVideoSettings, downloadAllVideos, downloadVideo, genCharSheet, genVideo, openCharPicker, openVideoPicker, openVideoSettings, pickRefFile, previewVideoRef, removeVideoScene, resetVideoPanel, stopVideo, VIDEO_MODEL_LIST, vPickRefresh };
+
 /* ============ 视频生成（Agnes 异步任务：提交 → 轮询） ============ */
 const DEBUG_VIDEO = false;   // 调试日志开关：置 true 打印参考图/提交/轮询细节
 const vScenesEl = document.getElementById('vScenes');
@@ -64,16 +127,7 @@ function vPickRefresh() {
   updateVideoSecondsOptions();
   updateVideoBtn();
 }
-const vModeSwitchEl = document.getElementById('vModeSwitch');
-try { vSingleMode = localStorage.getItem('v_single_mode') === '1'; } catch (e) { vSingleMode = false; }
-vModeSwitchEl.checked = !vSingleMode;
-vModeSwitchEl.addEventListener('change', function () {
-  vSingleMode = !vModeSwitchEl.checked;
-  try { localStorage.setItem('v_single_mode', vSingleMode ? '1' : '0'); } catch (e) {}
-  if (vSingleMode) vApplySingleKeepOne();
-  vPickRefresh(); vSaveModels();
-});
-if (vSingleMode) vApplySingleKeepOne();
+
 
 // 视频模型勾选状态持久化
 function vSaveModels() { try { localStorage.setItem('v_sel_models', JSON.stringify(selectedVideoModels())); } catch (e) {} }
@@ -86,17 +140,7 @@ function vRestoreModels() {
   } catch (e) {}
   if (vSingleMode) vApplySingleKeepOne();
 }
-document.querySelectorAll('input.v-model-check').forEach(b => b.addEventListener('change', function () {
-  if (vSingleMode) {
-    if (b.checked) { document.querySelectorAll('input.v-model-check').forEach(o => { if (o !== b) o.checked = false; }); }
-    else if (!document.querySelector('input.v-model-check:checked')) { b.checked = true; }
-  }
-  vPickRefresh(); vSaveModels();
-}));
 
-// 恢复视频模型勾选记忆（必须在尺寸下拉重建之前）
-vRestoreModels();
-vPickRefresh();
 
 // 视频分辨率：多选取交集；单选取该模型档位；交集为空 → 'auto'（各模型发自己的默认档位）
 function updateVideoSizeOptions() {
@@ -132,25 +176,7 @@ function updateVideoSecondsOptions() {
   try { localStorage.setItem('v_seconds_sel', _vSecondsSel); } catch (e) {}
   if (vSecondsPillsSync) vSecondsPillsSync();
 }
-// ---------- 分辨率/时长胶囊按钮 ----------
-const vSizePillsEl = document.getElementById('vSizePills');
-const vSecondsPillsEl = document.getElementById('vSecondsPills');
-if (vSizePillsEl) {
-  vSizePillsSync = bindPills(vSizePillsEl, {
-    get: function () { return _vSizeSel; },
-    set: function (v) { _vSizeSel = v; try { localStorage.setItem('v_size_sel', v); } catch (e) {} },
-    options: function () { return _vSizeList.map(function (v) { return { value: v, label: (v === 'auto' ? '自动（各模型默认档位）' : v) }; }); },
-    onSync: updateVideoSummary
-  });
-}
-if (vSecondsPillsEl) {
-  vSecondsPillsSync = bindPills(vSecondsPillsEl, {
-    get: function () { return _vSecondsSel; },
-    set: function (v) { _vSecondsSel = v; try { localStorage.setItem('v_seconds_sel', v); } catch (e) {} },
-    options: function () { return _vSecondsList.map(function (v) { return { value: v, label: v }; }); },
-    onSync: updateVideoSummary
-  });
-}
+// 分辨率/时长胶囊按钮在 initVideo() 中绑定（依赖弹层 DOM）
 
 // 视频生成设置摘要按钮 + 弹窗
 function updateVideoSummary() {
@@ -163,15 +189,7 @@ function updateVideoSummary() {
 function openVideoSettings() { getPicker('videoSettings').open(); }
 function closeVideoSettings() { getPicker('videoSettings').close(); }
 
-// 视频分辨率/时长：先读上次选择，再建选项（多选取交集），最后恢复选择（纯 JS，无隐藏下拉）
-try {
-  _vSizeSel = localStorage.getItem('v_size_sel');
-  _vSecondsSel = localStorage.getItem('v_seconds_sel');
-} catch (e) {}
-updateVideoSizeOptions();
-updateVideoSecondsOptions();
-if (vSizePillsSync) vSizePillsSync();
-if (vSecondsPillsSync) vSecondsPillsSync();
+// 视频分辨率/时长：先读上次选择、建选项、恢复选择（移到 initVideo()）
 
 // 多场景管理：每个场景一张卡片（提示词 + 结果），id 用自增计数器
 let _sceneSeq = 0;
@@ -386,7 +404,7 @@ async function genCharSheet() {
   btn.disabled = true;
   btn.textContent = '⏳ 生成中…';
   try {
-    window._stopGen = false;   // 防止图像面板残留的停止标志误杀本次生成
+    state._stopGen = false;   // 防止图像面板残留的停止标志误杀本次生成
     const prompt = '二次元动漫角色设定集，赛璐璐上色，清晰线条描边。角色正面/侧面/背面三视图，全身，纯白背景，细节清晰，一致外观。' + desc;
     const size = CHAR_SHEET_SIZES[modelKey] || '1024x1024';
     const abort = new AbortController();

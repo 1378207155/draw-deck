@@ -1,3 +1,13 @@
+import { state, _ssGet, _ssSet } from './state.js';
+import { bindPills, compressImage, currentSize, genLoaderHTML, getPicker, keyAgnes, keyForModel, keyMS, keySense, modelLabel, rerollLoader, scrollImagePanelToBottom, selectedModels, showErr, updateBtn } from './common.js';
+import { imgFailed, imgLoaded, imgUrl, reservedRatio } from './image.js';
+import { clearBatchImages, registerBatchImage, showBatchLightbox, showLightbox } from './viewer.js';
+
+// 批量面板初始化：依赖弹层 DOM（在 common 建好弹层后调用）
+export function initBatch() { bindDescPills(); }
+
+export { closeDescModelPicker, i2iGenerate, openDescModelPicker, stopBatch };
+
 // ============ 批量图生图：多图 → 反推提示词 → 生成图片（串行，独立于文生图页签） ============
 // 复制文本到剪贴板（优先 Clipboard API，失败退回 execCommand）
 function copyText(text) {
@@ -72,7 +82,6 @@ function bindDescPills() {
     }
   });
 }
-bindDescPills();
 
 let _batchAbort = null;
 let _batchStopped = false;
@@ -92,19 +101,19 @@ async function batchRun(opts) {
   const modelName = BATCH_DESC_DEFAULTS[provider];
   const descKey = batchDescKey(provider);
   const models = selectedModels().filter(function (mk) { return keyForModel(mk); });
-  const count = Math.max(1, _countSel || 1);
+  const count = Math.max(1, state._countSel || 1);
   const size = currentSize() || '1024x1024';
 
   if (!descKey) { batchLog('请先在「API Key」页签填写反推模型所需的 Key'); return; }
   if (!models.length) { batchLog('请先勾选至少一个已填 Key 的生成模型'); return; }
 
-  // 批量独立停止标志；顺带清掉上次手动停止留下的 window._stopGen，避免魔搭轮询被误停
+  // 批量独立停止标志；顺带清掉上次手动停止留下的 state._stopGen，避免魔搭轮询被误停
   _batchStopped = false;
   _batchAbort = new AbortController();
-  window._stopGen = false;
+  state._stopGen = false;
   // 清空参考图，避免把文生图页签的参考图误塞进批量的 Agnes 图生图请求
-  const refPrev = _refImage;
-  _refImage = null;
+  const refPrev = state._refImage;
+  state._refImage = null;
   clearBatchImages();   // 新一轮批量，清空大图注册表
 
   if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>批量生成中…'; }
@@ -265,7 +274,7 @@ async function batchRun(opts) {
       }
     }));
   } finally {
-    _refImage = refPrev;
+    state._refImage = refPrev;
     if (btn) { btn.disabled = false; btn.innerHTML = '<span class="btn-ico">▶</span>开始批量'; }
     if (stopBtn) { stopBtn.style.display = 'none'; }
     _batchAbort = null;
@@ -273,7 +282,7 @@ async function batchRun(opts) {
 }
 
 // 图生图模式：把输入框里的参考图（dataURL）转成 File 喂给批量，进度显示在主结果区
-window._i2iRunning = false;
+state._i2iRunning = false;
 function setMainBtnStop(stop) {
   const btn = document.getElementById('btnGen');
   if (!btn) return;
@@ -286,11 +295,11 @@ function setMainBtnStop(stop) {
   }
 }
 async function i2iGenerate() {
-  if (!refImages.length) { showErr('请先添加参考图（图生图模式）'); return; }
+  if (!state.refImages.length) { showErr('请先添加参考图（图生图模式）'); return; }
   const dt = new DataTransfer();
-  for (let i = 0; i < refImages.length; i++) {
+  for (let i = 0; i < state.refImages.length; i++) {
     try {
-      const it = refImages[i];
+      const it = state.refImages[i];
       const src = (it && typeof it === 'object') ? it.url : it;
       const blob = await (await fetch(src)).blob();
       dt.items.add(new File([blob], 'ref-' + (i + 1) + '.png', { type: blob.type || 'image/png' }));
@@ -299,12 +308,12 @@ async function i2iGenerate() {
   const input = document.getElementById('batchFile');
   input.files = dt.files;
   const result = document.getElementById('result');
-  window._i2iRunning = true;
+  state._i2iRunning = true;
   setMainBtnStop(true);
   try {
     await batchRun({ prog: result, btn: null, stopBtn: null });
   } finally {
-    window._i2iRunning = false;
+    state._i2iRunning = false;
     setMainBtnStop(false);
   }
 }

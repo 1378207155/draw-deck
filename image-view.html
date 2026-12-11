@@ -261,13 +261,8 @@
   sb.classList.toggle('collapsed', c);
 })();
 </script>
-<!-- 模块化脚本（按依赖顺序加载：公共 → 文生图 → 查看器/反推 → 视频 → 批量 → 初始化） -->
-<script src="/assets/js/common.js"></script>
-<script src="/assets/js/image.js"></script>
-<script src="/assets/js/viewer.js"></script>
-<script src="/assets/js/video.js"></script>
-<script src="/assets/js/batch.js"></script>
-<script src="/assets/js/init.js"></script>
+<!-- 模块化脚本（ES Modules，入口 main.js：公共 → 文生图 → 查看器 → 视频 → 批量 → 初始化 boot） -->
+<script type="module" src="/assets/js/main.js"></script>
   <!-- 全局提示 Toast（自动消失、悬停暂停、带进度条、可手动关闭） -->
   <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="false"></div>
 </body>

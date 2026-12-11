@@ -1,3 +1,12 @@
+import { checkAllModels, closeModelPicker, closeSizeSettings, genLoaderHTML, getPicker, openCountPicker, openModelPicker, openModePicker, openSizeSettings, restoreCount, restoreModels, restoreSize, setMode, switchTab, TAB_KEYS, toggleKeyUI, updatePickSummary } from './common.js';
+import { clearLib, clearRefImages, closePromptLib, composerMainBtn, fillText, openPromptLib, PREVIEW_ACT_BTN_HTML, REF_ACT_BTN_HTML, removeFromLib, removeRefImage, retrySlot, toggleRefView, triggerRefAdd, useAsRefImage, usePrompt } from './image.js';
+import { addVideoScene, checkAllVideoModels, clearVideoRefImage, closeCharPicker, closeVideoPicker, closeVideoSettings, downloadAllVideos, downloadVideo, genCharSheet, genVideo, openCharPicker, openVideoPicker, openVideoSettings, pickRefFile, previewVideoRef, removeVideoScene, resetVideoPanel, stopVideo } from './video.js';
+import { closeLightbox, downloadCurrentImage, lbZoomBy, lbZoomReset, nextImage, prevImage, showLightbox, toggleLbFullscreen } from './viewer.js';
+import { closeDescModelPicker, openDescModelPicker } from './batch.js';
+
+// 顶层启动：由 main.js 在其它模块初始化完成后最后调用
+export function initApp() {
+
 // 从 URL hash 恢复标签（刷新保持当前标签，不用 localStorage）
 (function () {
   const fromHash = function () {
@@ -293,3 +302,4 @@ document.addEventListener('keydown', function (e) {
   e.preventDefault();
   el.click();
 });
+}
