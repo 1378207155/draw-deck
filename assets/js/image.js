@@ -43,6 +43,7 @@ function composerMainBtn() {
 (function () {
   const ta = document.getElementById('prompt');
   if (!ta) return;
+  ta.addEventListener('input', function () { onPromptInput('zh'); });   // 替代内联 oninput：字数/发送键实时刷新
   ta.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
@@ -379,7 +380,7 @@ const DL_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 function renderSlot(i, url, ratio) {
   return imgBoxOpen(ratio) +
     '<div class="img-loading">' + genLoaderHTML() + '</div>' +
-    '<img src="' + imgUrl(url, 'grid') + '" alt="生成结果 ' + (i+1) + '" decoding="async" onload="imgLoaded(this)" onerror="imgFailed(this)" data-action="show-lightbox" data-full="' + url + '">' +
+    '<img src="' + imgUrl(url, 'grid') + '" alt="生成结果 ' + (i+1) + '" decoding="async" data-action="show-lightbox" data-full="' + url + '">' +
   '</div>';
 }
 
@@ -710,7 +711,7 @@ function renderRefGrid() {
   let html = refImages.map(function (item, index) {
     return '<div class="ref-view-item"><img src="' + item.url + '" alt="参考图 ' + (index + 1) + '"><button type="button" class="delete-btn" aria-label="移除" data-action="remove-ref" data-index="' + index + '">✕</button></div>';
   }).join('');
-  html += '<div class="ref-view-add" role="button" tabindex="0" aria-label="添加参考图" data-tip="上传参考内容" data-action="add-ref" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();triggerRefAdd();}"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></div>';
+  html += '<div class="ref-view-add" role="button" tabindex="0" aria-label="添加参考图" data-tip="上传参考内容" data-action="add-ref"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></div>';
   body.innerHTML = html;
   // 点击图片预览大图（多张参考图可左右切换）；✕ 删除按钮独立，不受影响
   body.querySelectorAll('.ref-view-item img').forEach(function (img, i) {
@@ -882,6 +883,16 @@ function imgFailed(img) {
     if (slot && slot.classList.contains('gen-slot')) slot.classList.add('error');
   }
 }
+
+// 结果图就绪/失败：load/error 不冒泡，用 capture 委托（只处理带 data-action="show-lightbox" 的生成结果图）
+document.addEventListener('load', function (e) {
+  const img = e.target;
+  if (img && img.tagName === 'IMG' && img.getAttribute('data-action') === 'show-lightbox') imgLoaded(img);
+}, true);
+document.addEventListener('error', function (e) {
+  const img = e.target;
+  if (img && img.tagName === 'IMG' && img.getAttribute('data-action') === 'show-lightbox') imgFailed(img);
+}, true);
 
 // ---------- 提示词库（历史记录） ----------
 const LIB_KEY = 'prompt_lib';

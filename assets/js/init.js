@@ -81,13 +81,10 @@ try { localStorage.removeItem('prompt_state'); } catch (e) {}   // 提示词不�
 })();
 
 // ---------- 无障碍补充：可点击元素 role/tabindex + 键盘触发；图标按钮 aria-label ----------
-// 侧边栏导航项 .nav-item：加角色与 Tab 焦点，Enter / 空格触发点击
+// 侧边栏导航项 .nav-item：加角色与 Tab 焦点（Enter/空格 由下方统一的 data-action 键盘委托触发 click）
 document.querySelectorAll('.nav-item').forEach(function (item) {
   item.setAttribute('role', 'button');
   if (!item.hasAttribute('tabindex')) item.setAttribute('tabindex', '0');
-  item.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); item.click(); }
-  });
 });
 // 图标按钮：有 title 但缺 aria-label 的，从 title 派生（读屏可读、不重复维护文案）
 document.querySelectorAll('button[title]:not([aria-label])').forEach(function (b) {
@@ -284,3 +281,15 @@ document.addEventListener('click', runActionFromEvent);
   const img = document.getElementById('lightboxImg');
   if (img) img.addEventListener('click', function (e) { e.stopPropagation(); });
 })();
+
+// 键盘激活：非原生（role=button/tabindex）的 data-action 元素在 Enter/Space 时合成 click；
+// 原生 button/a 会自行触发 click，故跳过，避免 double。侧边栏 nav-item、参考图「＋」等自定义控件都走这里。
+document.addEventListener('keydown', function (e) {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const el = e.target && e.target.closest ? e.target.closest('[data-action]') : null;
+  if (!el) return;
+  if (el.tagName === 'BUTTON' || el.tagName === 'A') return;
+  if (el.getAttribute('role') !== 'button') return;
+  e.preventDefault();
+  el.click();
+});
