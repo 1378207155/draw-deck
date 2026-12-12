@@ -476,6 +476,7 @@ async function generate() {
   // 圆形主键切换为停止键（方块图标，不再禁用——要点它能停）
   btn.innerHTML = STOP_ICON;
   btn.setAttribute('data-tip', '停止生成');
+  btn.setAttribute('aria-label', '停止生成');
   state._stopGen = false;
   state._genAbort = new AbortController();
 
@@ -605,7 +606,7 @@ function stopGen() {
   state._stopGen = true;
   if (state._genAbort) { try { state._genAbort.abort(); } catch (e) {} }
   const sb = document.getElementById('btnGen');
-  sb.disabled = true; sb.title = '正在停止…';   // 停止中：禁用防重复点击，generate() 收尾时恢复
+  sb.disabled = true; sb.title = '正在停止…'; sb.setAttribute('aria-label', '正在停止…');   // 停止中：禁用防重复点击，generate() 收尾时恢复
 }
 
 // ---------- 参考图（Agnes 图生图，文生图/图生图通用；文生图最多一张） ----------

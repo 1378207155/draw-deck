@@ -247,18 +247,27 @@ window.addEventListener('scroll', function (e) {   // 页面滚动时关闭（�
 }, true);
 window.addEventListener('resize', closeAllDrops);
 
-// ---------- 弹层工厂：统一生成 picker 骨架 + 接管 open/close/遮罩/定位 ----------
+// ---------- 弹层工厂：统一生成 picker 骨架 + 接管 open/close/遮罩/定位/焦点 ----------
 // 每个弹层只声明「内容 + 行为」；壳（overlay/card/head/body/foot）与开关行为集中在这处维护。
 // createPicker({ id, mode:'drop'|'modal', anchor, backdrop, title, closeAction, body, footer, onBeforeOpen, onClose })
 //   → { id, el, body, foot, open, close, toggle, isOpen }
+// modal 形态额外承担无障碍职责：role=dialog + aria-modal + aria-label、打开时焦点移入并锁定（Tab 循环）、
+// Esc 关闭（输入框内打字时不关）、关闭时焦点归还触发元素。
 const PICKERS = {};
 function getPicker(id) { return PICKERS[id]; }
+const FOCUSABLE_SEL = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 function createPicker(o) {
   const modal = o.mode === 'modal';
   const overlay = document.createElement('div');
   overlay.id = o.id;
   overlay.className = 'picker-overlay' + (modal ? '' : ' picker-drop');
-  if (modal && o.backdrop) overlay.setAttribute('data-action', 'close-on-backdrop');
+  if (modal) {
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    if (o.title) overlay.setAttribute('aria-label', o.title.replace(/^[^\p{L}\p{N}]+/u, ''));   // 去掉标题前缀 emoji
+    overlay.setAttribute('tabindex', '-1');   // 无可选焦点子元素时的兜底焦点目标
+    if (o.backdrop) overlay.setAttribute('data-action', 'close-on-backdrop');
+  }
 
   let inner = '<div class="picker-card">';
   if (o.title) {
@@ -270,6 +279,30 @@ function createPicker(o) {
   overlay.innerHTML = inner;
   document.body.appendChild(overlay);
 
+  let lastFocused = null;
+  const focusables = function () {
+    return Array.from(overlay.querySelectorAll(FOCUSABLE_SEL)).filter(function (el) { return el.offsetParent !== null; });
+  };
+  if (modal) {
+    document.addEventListener('keydown', function (e) {
+      if (!overlay.classList.contains('show')) return;
+      if (e.key === 'Escape') {
+        const tag = (e.target && e.target.tagName) || '';
+        if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') return;   // 输入中按 Esc 不关（如角色描述）
+        api.close();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const nodes = focusables();
+      if (!nodes.length) { e.preventDefault(); return; }
+      const first = nodes[0], last = nodes[nodes.length - 1];
+      const active = document.activeElement;
+      if (!overlay.contains(active)) { e.preventDefault(); first.focus(); return; }   // 焦点逃出则拉回
+      if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+    });
+  }
+
   const api = {
     id: o.id, el: overlay,
     body: overlay.querySelector('.picker-body'),
@@ -278,6 +311,9 @@ function createPicker(o) {
       if (o.onBeforeOpen) o.onBeforeOpen(api);
       if (modal) {
         overlay.classList.add('show');
+        lastFocused = document.activeElement;
+        const nodes = focusables();
+        if (nodes.length) nodes[0].focus(); else overlay.focus();   // 焦点移入对话框（onBeforeOpen 的延迟 focus 可覆盖）
       } else {
         const anchorEl = o.anchor ? document.getElementById(o.anchor) : null;
         openDrop(overlay, anchorEl);
@@ -286,6 +322,8 @@ function createPicker(o) {
     close: function () {
       if (modal) overlay.classList.remove('show'); else closeDrop(overlay);
       if (o.onClose) o.onClose(api);
+      if (modal && lastFocused && typeof lastFocused.focus === 'function' && document.contains(lastFocused)) lastFocused.focus();   // 焦点归还
+      lastFocused = null;
     },
     toggle: function () { (overlay.classList.contains('show') ? api.close : api.open)(); },
     isOpen: function () { return overlay.classList.contains('show'); }
@@ -890,8 +928,9 @@ function updateBtn() {
   if (state._genMode === 'i2i') {
     const hasRef = (function () { try { return state.refImages.length > 0; } catch (e) { return false; } })();
     btn.disabled = !hasRef;
-    if (!hasRef) { btn.setAttribute('data-tip', '请先添加参考图'); return; }
+    if (!hasRef) { btn.setAttribute('data-tip', '请先添加参考图'); btn.setAttribute('aria-label', '请先添加参考图'); return; }
     btn.removeAttribute('data-tip');   // 可用态不显示提示
+    btn.setAttribute('aria-label', '生成');
     btn.innerHTML = ARROW;
     return;
   }
@@ -899,8 +938,9 @@ function updateBtn() {
   const ta = document.getElementById('prompt');
   const hasText = !!(ta && ta.value.trim());
   btn.disabled = !hasText;
-  if (!hasText) { btn.setAttribute('data-tip', '请输入提示词'); return; }
+  if (!hasText) { btn.setAttribute('data-tip', '请输入提示词'); btn.setAttribute('aria-label', '请输入提示词'); return; }
   btn.removeAttribute('data-tip');   // 可用态不显示提示
+  btn.setAttribute('aria-label', '生成');
   btn.innerHTML = ARROW;
 }
 updateBtn();
