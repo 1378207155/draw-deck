@@ -171,6 +171,47 @@ async function refImageToBlob(url, maxSize) {
   });
 }
 
+// 图片尺寸（dataURL/URL）：返回 [w, h]，失败返回 [0, 0]
+function imgDims(src) {
+  return new Promise(function (res) {
+    const img = new Image();
+    img.onload = function () { res([img.naturalWidth || img.width, img.naturalHeight || img.height]); };
+    img.onerror = function () { res([0, 0]); };
+    img.src = src;
+  });
+}
+
+// 参考图 → dataURL（供魔搭 image_url 字段）：外部 http(s) 图经同源 /img 代理取，
+// 最长边超过 maxSize 时先缩小（Qwen-Image-2.1 / MiniMax-H3 / Fibo 输入图上限 2048x2048，
+// 直接发原始大图会被上游拒：input size exceed limit）；已是限内 dataURL 直接返回不重编码
+async function refImageToDataUrl(url, maxSize) {
+  const max = maxSize || 2048;
+  if (/^data:image\//i.test(url)) {
+    const d = await imgDims(url);
+    if (d[0] && d[0] <= max && d[1] <= max) return url;   // 已在上限内，直接用
+  }
+  const blob = await fetchImageBlob(url);
+  const bmp = await createImageBitmap(blob);
+  let w = bmp.width, h = bmp.height;
+  if (w > max || h > max) {
+    const s = max / Math.max(w, h);
+    w = Math.max(1, Math.round(w * s)); h = Math.max(1, Math.round(h * s));
+  }
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  c.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  if (bmp.close) bmp.close();
+  return await new Promise(function (res, rej) {
+    c.toBlob(function (b) {
+      if (!b) return rej(new Error('参考图转换失败'));
+      const fr = new FileReader();
+      fr.onload = function () { res(fr.result); };
+      fr.onerror = function () { rej(new Error('读取参考图数据失败')); };
+      fr.readAsDataURL(b);
+    }, 'image/jpeg', 0.9);
+  });
+}
+
 async function genOne(modelKey, prompt, size, k, signal) {
   const sense = modelKey === 'sensenova';
   const agnes = modelKey === 'agnes21' || modelKey === 'agnes25';
@@ -251,13 +292,15 @@ async function genOne(modelKey, prompt, size, k, signal) {
       num_inference_steps: modelKey === 'msMmh3' ? 6 : 9
     };
     // Fibo 是图像编辑模型，必须带参考图（image_url 接受 dataURL）；无参考图直接报错，不浪费一次请求
+    // 参考图缩到 ≤2048 再发（上游输入图上限），避免大图被拒
     if (modelKey === 'msFibo') {
       if (!state._refImage) throw new Error('Fibo 是图像编辑模型，需要参考图：请先在输入框左下角「＋」添加一张图片');
-      reqBody.image_url = state._refImage;
+      reqBody.image_url = await refImageToDataUrl(state._refImage, 2048);
     }
     // Qwen-Image-2.1 / MiniMax-H3-Image 支持参考图（图生图）：顶层 image_url 字段，值直接是 URL/Base64 字符串（单图）或字符串数组（多图）
+    // 参考图缩到 ≤2048 再发（Qwen-Image-2.1 输入图上限 2048x2048，原始大图会被拒）
     if ((modelKey === 'msQwen21' || modelKey === 'msMmh3') && state._refImage && !isAll()) {
-      reqBody.image_url = state._refImage;
+      reqBody.image_url = await refImageToDataUrl(state._refImage, 2048);
     }
     const r = await fetch(endpoint, {
       method: 'POST',
