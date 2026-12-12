@@ -1,6 +1,6 @@
 import { state } from './state.js';
 import { API_AGNES, applySingleKeepOne, bindPills, compressImage, getPicker, keyForModel, loadScript, saveKeysNow, showErr, sleepStoppable } from './common.js';
-import { DL_ICON } from './image.js';
+import { DL_ICON, genOne } from './image.js';
 import { showLightbox } from './viewer.js';
 
 // 视频面板初始化：依赖弹层 DOM（在 main.js 里于 common 建好弹层后调用）

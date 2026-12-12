@@ -1,7 +1,7 @@
 import { API_AGNES, loadScript, modelAbbr, modelLabel } from './common.js';
 import { imgUrl } from './image.js';
 
-export { clearBatchImages, closeLightbox, downloadCurrentImage, downloadImage, lbZoomBy, lbZoomReset, nextImage, prevImage, registerBatchImage, showBatchLightbox, showLightbox, showRefLightbox, toggleLbFullscreen };
+export { clearBatchImages, closeLightbox, downloadCurrentImage, downloadImage, lbZoomBy, lbZoomReset, nextImage, prevImage, registerBatchImage, reversePrompt, showBatchLightbox, showLightbox, showRefLightbox, toggleLbFullscreen };
 
 let _lbUrls = [];
 let _lbIdx = 0;

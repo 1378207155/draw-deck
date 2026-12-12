@@ -9,7 +9,7 @@ export function initImage() {
   updateLibCount();
 }
 
-export { capRefImagesForMode, clearLib, clearRefImages, closePromptLib, composerMainBtn, DL_ICON, fillText, imgFailed, imgLoaded, imgUrl, openPromptLib, PREVIEW_ACT_BTN_HTML, REF_ACT_BTN_HTML, removeFromLib, removeRefImage, renderLib, reservedRatio, retrySlot, syncRefColVisibility, toggleRefView, triggerRefAdd, updatePromptCount, useAsRefImage, usePrompt, pruneRefForSelection };
+export { capRefImagesForMode, clearLib, clearRefImages, closePromptLib, composerMainBtn, DL_ICON, fetchImageBlob, fillText, genOne, imgFailed, imgLoaded, imgUrl, openPromptLib, PREVIEW_ACT_BTN_HTML, REF_ACT_BTN_HTML, removeFromLib, removeRefImage, renderLib, reservedRatio, retrySlot, syncRefColVisibility, toggleRefView, triggerRefAdd, updatePromptCount, useAsRefImage, usePrompt, pruneRefForSelection };
 
 // ---------- 提示词输入（即梦式单输入框，无双栏翻译） ----------
 // 含中日韩表意字 / 假名 / 谚文即视为「非英文」（提示词库按内容判断语言用）
@@ -109,23 +109,45 @@ function agnesSizeFor(wxh) {
   return { size: wxh, ratio: '' };
 }
 
+// 图片取 Blob 统一出口：data: 直接 fetch；外部 http(s) 走同源 /img 代理
+// （浏览器跨域直连会被 CORS 拦，代理端带浏览器 UA 还能绕防盗链）；其余（blob:/相对路径）直接 fetch
+async function fetchImageBlob(url) {
+  if (/^data:/i.test(url)) return await (await fetch(url)).blob();
+  if (/^https?:\/\//i.test(url)) {
+    const r = await fetch('/img?url=' + encodeURIComponent(url));
+    if (!r.ok) throw new Error('图片加载失败（代理 ' + r.status + '）');
+    return await r.blob();
+  }
+  return await (await fetch(url)).blob();
+}
+
 // 商汤参考图只支持 png/jpeg（webp 等会 400）：已是 png/jpeg 直接用，否则 canvas 转成 PNG dataURL
-function toPngDataUrl(dataUrl) {
-  return new Promise(function (resolve, reject) {
-    if (!dataUrl) return resolve(dataUrl);
-    if (/^data:image\/(png|jpe?g);/i.test(dataUrl)) return resolve(dataUrl);
-    const img = new Image();
-    img.onload = function () {
-      try {
-        const c = document.createElement('canvas');
-        c.width = img.naturalWidth || img.width; c.height = img.naturalHeight || img.height;
-        c.getContext('2d').drawImage(img, 0, 0);
-        resolve(c.toDataURL('image/png'));
-      } catch (e) { reject(e); }
-    };
-    img.onerror = function () { reject(new Error('参考图加载失败，无法转换格式')); };
-    img.src = dataUrl;
-  });
+// 外部 http(s) 图先经 /img 代理取成同源 blob 再画 canvas（跨域图直接画会污染 canvas，toDataURL 抛错）
+async function toPngDataUrl(dataUrl) {
+  if (!dataUrl) return dataUrl;
+  if (/^data:image\/(png|jpe?g);/i.test(dataUrl)) return dataUrl;
+  let objUrl = null;
+  try {
+    if (/^https?:\/\//i.test(dataUrl)) {
+      objUrl = URL.createObjectURL(await fetchImageBlob(dataUrl));
+      dataUrl = objUrl;
+    }
+    return await new Promise(function (resolve, reject) {
+      const img = new Image();
+      img.onload = function () {
+        try {
+          const c = document.createElement('canvas');
+          c.width = img.naturalWidth || img.width; c.height = img.naturalHeight || img.height;
+          c.getContext('2d').drawImage(img, 0, 0);
+          resolve(c.toDataURL('image/png'));
+        } catch (e) { reject(e); }
+      };
+      img.onerror = function () { reject(new Error('参考图加载失败，无法转换格式')); };
+      img.src = dataUrl;
+    });
+  } finally {
+    if (objUrl) URL.revokeObjectURL(objUrl);
+  }
 }
 
 // Cloudflare 参考图：官方要求二进制且小于 512x512
@@ -133,16 +155,7 @@ function toPngDataUrl(dataUrl) {
 // 最后最长边缩到 ≤512，返回 PNG Blob
 async function refImageToBlob(url, maxSize) {
   const max = maxSize || 512;
-  let blob;
-  if (url.indexOf('data:') === 0) {
-    blob = await (await fetch(url)).blob();
-  } else if (/^https?:\/\//i.test(url)) {
-    const r = await fetch('/img?url=' + encodeURIComponent(url));
-    if (!r.ok) throw new Error('参考图加载失败（代理 ' + r.status + '）');
-    blob = await r.blob();
-  } else {
-    blob = await (await fetch(url)).blob();
-  }
+  const blob = await fetchImageBlob(url);
   const bmp = await createImageBitmap(blob);
   let w = bmp.width, h = bmp.height;
   if (w > max || h > max) {
@@ -639,18 +652,12 @@ function syncRefImageFromAlbum() {
   if (typeof state._genMode !== 'undefined' && state._genMode === 'i2i') return;
   state._refImage = state.refImages.length ? state.refImages[0].url : null;
 }
-function clearRefImage(ev) {
-  if (ev) ev.stopPropagation();
-  refFileInput.value = '';
-  if (typeof state._genMode !== 'undefined' && state._genMode !== 'i2i') clearRefImages();   // 文生图：参考图存于相册，一并清空（内部同步 state._refImage=null）
-  else state._refImage = null;
-}
-// 参考图只在「单选 Agnes / 商汤 / Qwen-Image / Fibo / CF Klein」时生效；勾为多选或选了其它模型时静默清除（按用户要求：移除且不提示）
+// 参考图只在「单选 Agnes / 商汤 / Qwen-Image / Fibo / CF Klein」时随文生图请求发送；
+// 不满足（多选/其它模型）时只清掉发送引用 _refImage，保留相册 state.refImages——切到图生图仍可用
 function pruneRefForSelection() {
-  if (!state._refImage) return;
   const sels = selectedModels();
   const singleRef = sels.length === 1 && (sels[0] === 'agnes21' || sels[0] === 'agnes25' || sels[0] === 'msFibo' || sels[0] === 'sensenova' || sels[0] === 'msQwen21' || sels[0] === 'msMmh3' || sels[0] === 'cfKlein4b' || sels[0] === 'cfKlein9b');
-  if (!singleRef) clearRefImage();
+  if (!singleRef) state._refImage = null;
 }
 
 // ---------- 图生图：参考图相册堆叠（即梦式：拍立得卡片随机微斜、悬浮展开、查看全部） ----------
@@ -693,7 +700,7 @@ async function addRefImages(files, max) {
     } catch (e) { /* 跳过 */ }
   }
   syncRefImageFromAlbum();
-  if (typeof pruneRefForSelection === 'function') pruneRefForSelection();   // 非「单选 Agnes」时静默移除（文生图参考图只对单选 Agnes 生效）
+  if (typeof pruneRefForSelection === 'function') pruneRefForSelection();   // 非「单选支持模型」时清空发送引用（相册保留，图生图可用）
   renderRefThumbs();
   if (typeof updateBtn === 'function') updateBtn();   // 加图后刷新生成键可用状态
 }
@@ -848,7 +855,10 @@ function useAsRefImage(url) {
   if (typeof pruneRefForSelection === 'function') pruneRefForSelection();
   renderRefThumbs();
   if (typeof updateBtn === 'function') updateBtn();
-  if (!state.refImages.length) showToast({ type: 'warning', title: '当前模型不支持参考图' });
+  // 文生图：当前模型不支持参考图时 _refImage 已被清空但相册保留，提示切到图生图仍可用
+  if (typeof state._genMode !== 'undefined' && state._genMode !== 'i2i' && state.refImages.length && !state._refImage) {
+    showToast({ type: 'warning', title: '当前模型不支持文生图参考，已保留（图生图仍可用）' });
+  }
 }
 
 function imgLoaded(img) {

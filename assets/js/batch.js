@@ -1,7 +1,7 @@
 import { state, _ssGet, _ssSet } from './state.js';
 import { bindPills, compressImage, currentSize, genLoaderHTML, getPicker, keyAgnes, keyForModel, keyMS, keySense, modelLabel, rerollLoader, scrollImagePanelToBottom, selectedModels, showErr, updateBtn } from './common.js';
-import { imgFailed, imgLoaded, imgUrl, reservedRatio } from './image.js';
-import { clearBatchImages, registerBatchImage, showBatchLightbox, showLightbox } from './viewer.js';
+import { fetchImageBlob, genOne, imgFailed, imgLoaded, imgUrl, reservedRatio } from './image.js';
+import { clearBatchImages, registerBatchImage, reversePrompt, showBatchLightbox, showLightbox } from './viewer.js';
 
 // 批量面板初始化：依赖弹层 DOM（在 common 建好弹层后调用）
 export function initBatch() { bindDescPills(); }
@@ -294,10 +294,11 @@ async function i2iGenerate() {
     try {
       const it = state.refImages[i];
       const src = (it && typeof it === 'object') ? it.url : it;
-      const blob = await (await fetch(src)).blob();
+      const blob = await fetchImageBlob(src);   // 外部图经同源 /img 代理（跨域直连会被 CORS 拦）
       dt.items.add(new File([blob], 'ref-' + (i + 1) + '.png', { type: blob.type || 'image/png' }));
-    } catch (e) { /* 跳过 */ }
+    } catch (e) { console.warn('参考图加载失败（跳过）：', e); }
   }
+  if (!dt.files.length) { showErr('参考图加载失败：外部图片需经本地 /img 代理下载，请确认本地服务器（start.bat）在运行、网络可达图片地址'); return; }
   const input = document.getElementById('batchFile');
   input.files = dt.files;
   const result = document.getElementById('result');

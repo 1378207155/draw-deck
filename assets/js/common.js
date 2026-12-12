@@ -184,7 +184,7 @@ function checkAllModels(on) {
   toggleKeyUI();
   updatePickSummary();
   saveModels();
-  if (typeof pruneRefForSelection === 'function') pruneRefForSelection();   // 全选/清空触发多选变化，静默清除参考图
+  if (typeof pruneRefForSelection === 'function') pruneRefForSelection();   // 全选/清空触发多选变化，清空发送引用（相册保留）
 }
 // ---------- 下拉弹层（即梦式）：无全屏遮罩，面板锚定在触发按钮下方 ----------
 // 点击面板外 / 再点触发按钮 / Esc / 页面滚动 均关闭
@@ -700,6 +700,7 @@ function applyGenMode() {
     if (refCol) refCol.hidden = !(i2i || refImageSupported());
   }
   if (typeof capRefImagesForMode === 'function') capRefImagesForMode();   // 文生图：裁到最多一张
+  if (typeof pruneRefForSelection === 'function') pruneRefForSelection();   // 相册已保留，切模式后重算文生图发送引用
   // 切换模式时重置参考图视图：收起「查看全部」网格，恢复 composerMain
   const main = document.getElementById('composerMain');
   if (main) main.hidden = false;
@@ -897,7 +898,7 @@ function restoreModels() {
   const arr = _ssGetJson('sel_models'); if (!Array.isArray(arr) || !arr.length) return;
   document.querySelectorAll('input.model-check').forEach(b => { b.checked = arr.indexOf(b.value) >= 0; });
   if (singleMode) applySingleKeepOne();   // 单选模式：收敛到第一个已勾选
-  if (typeof pruneRefForSelection === 'function') pruneRefForSelection();   // 恢复勾选后若为多选，静默清除参考图
+  if (typeof pruneRefForSelection === 'function') pruneRefForSelection();   // 恢复勾选后若为多选，清空发送引用（相册保留）
 }
 function restoreSize() {
   // 优先恢复「比例+分辨率」模式；没有则用旧 size_sel 反查最接近的组合
@@ -957,7 +958,7 @@ document.querySelectorAll('input.model-check').forEach(b => b.addEventListener('
   toggleKeyUI();
   updatePickSummary();
   saveModels();
-  if (typeof pruneRefForSelection === 'function') pruneRefForSelection();   // 勾选变化后若为多选/非 Agnes，静默清除参考图
+  if (typeof pruneRefForSelection === 'function') pruneRefForSelection();   // 勾选变化后若为多选/非支持模型，清空发送引用（相册保留）
 })); // change 不冒泡，直接绑到每个复选框
 
 // 文生图模型选择为始终多选（单选切换 UI 已移除）；视频弹层另有独立单选逻辑
