@@ -92,8 +92,6 @@ async function batchRun(opts) {
   opts = opts || {};
   const fileInput = document.getElementById('batchFile');
   const prog = opts.prog;
-  const btn = opts.btn;
-  const stopBtn = opts.stopBtn;
   const files = Array.from(fileInput.files || []);
   if (!files.length) { fileInput.value = ''; batchLog(opts.prog ? '请先添加参考图（图生图模式）' : '请先选择要批处理的图片'); return; }
 
@@ -115,9 +113,6 @@ async function batchRun(opts) {
   const refPrev = state._refImage;
   state._refImage = null;
   clearBatchImages();   // 新一轮批量，清空大图注册表
-
-  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>批量生成中…'; }
-  if (stopBtn) { stopBtn.style.display = ''; stopBtn.disabled = false; }
 
   // 聊天式：与文生图同结构（整段提示词 + 图片网格），追加到消息流，不清空历史
   const items = files.map(function (f, i) {
@@ -275,8 +270,6 @@ async function batchRun(opts) {
     }));
   } finally {
     state._refImage = refPrev;
-    if (btn) { btn.disabled = false; btn.innerHTML = '<span class="btn-ico">▶</span>开始批量'; }
-    if (stopBtn) { stopBtn.style.display = 'none'; }
     _batchAbort = null;
   }
 }
@@ -311,7 +304,7 @@ async function i2iGenerate() {
   state._i2iRunning = true;
   setMainBtnStop(true);
   try {
-    await batchRun({ prog: result, btn: null, stopBtn: null });
+    await batchRun({ prog: result });
   } finally {
     state._i2iRunning = false;
     setMainBtnStop(false);

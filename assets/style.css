@@ -1,5 +1,6 @@
   :root { --bg:#f6f7f9; --card:#ffffff; --border:#e3e6eb; --text:#1f2430; --muted:#647086; --accent:#4f46e5; --accent2:#0e7490; --prompt-text:#8f7381; --sidebar-w:208px; }
   * { box-sizing:border-box; margin:0; padding:0; }
+  [hidden] { display:none !important; }   /* 统一显隐：display:flex/grid/inline-* 不会覆盖 hidden */
   .svg-defs { position:absolute; width:0; height:0; overflow:hidden; }   /* SVG sprite 容器（隐藏，仅作符号定义） */
   html { scrollbar-gutter: stable; }
   body { font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; color:var(--text); min-height:100vh; padding:24px;
@@ -267,9 +268,7 @@
   /* ＋ 始终留在卡片右下角，不随展开右移 */
 
   /* 查看全部：输入框内展开网格（非弹层，跟参考代码一致） */
-  .composer-main[hidden] { display:none; }   /* display:flex 会覆盖 hidden，需显式置 none */
   .ref-view-expanded { display:flex; flex-direction:column; }
-  .ref-view-expanded[hidden] { display:none; }
   .ref-view-head { display:flex; justify-content:flex-end; align-items:center; margin-bottom:12px; }
   .ref-view-actions { display:flex; align-items:center; gap:8px; }
   .ref-view-clear { background:#f4f5f7; border:none; font-size:13px; color:#333; cursor:pointer; padding:7px 14px; border-radius:8px; }
@@ -893,7 +892,7 @@
 
   /* ===== 结构优化：原 HTML 内联 style="" 下沉为语义类（display 状态仍由 JS 内联切换） ===== */
   .dropzone-tight { padding:14px; margin-bottom:12px; }            /* 视频角色参考图 dropzone 紧缩版 */
-  .v-ref-preview-row { align-items:center; justify-content:center; gap:10px; }  /* 参考图预览行布局；display 由 applyVideoRef 控制 */
+  .v-ref-preview-row { display:flex; align-items:center; justify-content:center; gap:10px; }  /* 参考图预览行布局；显隐由 hidden 控制 */
   .dz-thumb-lg { width:64px; height:64px; cursor:zoom-in; }        /* 视频角色参考图缩略图（覆盖 .dz-thumb 的 48px） */
   .v-state { margin-top:10px; }                                    /* 视频状态提示（覆盖 .hint 的 8px） */
   .size-hint { font-size:12px; color:#ca8a04; margin-top:6px; line-height:1.5; }  /* 生成设置里的黄色提示；display 由 updateSizeHint 控制 */

@@ -368,7 +368,7 @@ function createPicker(o) {
     , anchor: "btnSizeSettings"
     , onBeforeOpen: function () { renderSizeMode(); }
     , title: "📐 生成设置", closeAction: "close-size-settings"
-    , body: "\n        <label>画面比例</label>\n        <div class=\"ratio-row\" id=\"ratioRow\"></div>\n        <label class=\"mt-14\">分辨率</label>\n        <div class=\"res-row\" id=\"resRow\"></div>\n        <div id=\"sizeHint\" class=\"size-hint\" style=\"display:none\"></div>\n      "
+    , body: "\n        <label>画面比例</label>\n        <div class=\"ratio-row\" id=\"ratioRow\"></div>\n        <label class=\"mt-14\">分辨率</label>\n        <div class=\"res-row\" id=\"resRow\"></div>\n        <div id=\"sizeHint\" class=\"size-hint\" hidden></div>\n      "
     , footer: "\n        <span></span>\n        <span><button type=\"button\" class=\"mini-btn\" data-action=\"close-size-settings\">✅ 完成</button></span>\n      "
   });
   createPicker({
@@ -571,7 +571,7 @@ function updateSizeHint() {
   if (!hint) return;
   const msg = _sizeModelNote;
   hint.textContent = msg;
-  hint.style.display = msg ? '' : 'none';
+  hint.hidden = !msg;
 }
 function renderSizeMode() {
   const ratioRow = document.getElementById('ratioRow');
@@ -697,7 +697,7 @@ function applyGenMode() {
   if (typeof syncRefColVisibility === 'function') syncRefColVisibility();
   else {
     const refCol = document.getElementById('refCol');
-    if (refCol) refCol.style.display = (i2i || refImageSupported()) ? '' : 'none';
+    if (refCol) refCol.hidden = !(i2i || refImageSupported());
   }
   if (typeof capRefImagesForMode === 'function') capRefImagesForMode();   // 文生图：裁到最多一张
   // 切换模式时重置参考图视图：收起「查看全部」网格，恢复 composerMain
@@ -709,7 +709,7 @@ function applyGenMode() {
   if (prompt) prompt.placeholder = ' ';   // 提示语由打字机占位层展示，原生 placeholder 留空格（供 :placeholder-shown 判断）
   // 反推按钮：仅图生图显示
   const descBtn = document.getElementById('btnDescModel');
-  if (descBtn) descBtn.style.display = i2i ? '' : 'none';
+  if (descBtn) descBtn.hidden = !i2i;
   updateBtn();   // 模式切换后刷新生成键可用状态（i2i 按参考图、t2i 按提示词）
 }
 // 初始化：恢复模式按钮文案 + 应用模式

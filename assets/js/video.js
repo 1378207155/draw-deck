@@ -344,8 +344,8 @@ function applyVideoRef(src, name) {
     const isUrl = /^https?:\/\//i.test(s);
     if (DEBUG_VIDEO) console.log('[参考图] ' + (name || '角色参考图') + ' | 类型=' + (isUrl ? 'URL' : 'base64(' + s.length + ' 字符)') + (isUrl ? ' | 地址=' + s : ''));
   }
-  document.getElementById('vRefPlaceholder').style.display = 'none';
-  document.getElementById('vRefPreviewRow').style.display = 'flex';
+  document.getElementById('vRefPlaceholder').hidden = true;
+  document.getElementById('vRefPreviewRow').hidden = false;
   document.getElementById('vRefPreview').src = src;
   document.getElementById('vRefName').textContent = name || '角色参考图';
   try {
@@ -358,8 +358,8 @@ function applyVideoRef(src, name) {
 function clearVideoRefImage(ev) {
   if (ev) ev.stopPropagation();
   _vRefImage = null;
-  document.getElementById('vRefPlaceholder').style.display = '';
-  document.getElementById('vRefPreviewRow').style.display = 'none';
+  document.getElementById('vRefPlaceholder').hidden = false;
+  document.getElementById('vRefPreviewRow').hidden = true;
   vRefFileInput.value = '';
   try { localStorage.removeItem('v_ref_image'); localStorage.removeItem('v_ref_name'); } catch (e) {}
 }
@@ -422,7 +422,7 @@ async function genCharSheet() {
   }
 }
 
-function vMsg(html) { vState.innerHTML = html || ''; vState.style.display = html ? 'block' : 'none'; }
+function vMsg(html) { vState.innerHTML = html || ''; vState.hidden = !html; }
 function vFail(msg) { showErr(msg); }
 
 let _videoAbort = null;
@@ -603,9 +603,9 @@ async function genVideo() {
   _videoStopped = false;
   _videoAbort = new AbortController();
   btnGenVideo.disabled = true;
-  btnStopVideo.style.display = '';
+  btnStopVideo.hidden = false;
   vErr.textContent = '';
-  btnDlAllVideo.style.display = 'none';
+  btnDlAllVideo.hidden = true;
   vMsg('');
   lockScenes(true);
   btnGenVideo.innerHTML = '<span class="spinner"></span>' + (_chainMode && scenes.length > 1 ? '顺序生成 ' + scenes.length + ' 个场景（衔接）' : '同时生成 ' + scenes.length + ' 个场景');
@@ -703,14 +703,14 @@ async function genVideo() {
   vMsg((_videoStopped ? '⏹ 已停止 · ' : '✅ 完成 · ') + '用时 ' + elapsed + ' 秒（成功 ' + okCount + ' / 失败 ' + failCount + '）');
 
   btnGenVideo.disabled = false;
-  btnStopVideo.style.display = 'none';
+  btnStopVideo.hidden = true;
   _videoAbort = null;
   updateVideoBtn();
   lockScenes(false);
   if (okCount > 0) {
     btnDlAllVideo.disabled = false;
     btnDlAllVideo.innerHTML = DL_ICON + '批量下载（' + okCount + ' 个）';
-    btnDlAllVideo.style.display = '';
+    btnDlAllVideo.hidden = false;
   }
 }
 

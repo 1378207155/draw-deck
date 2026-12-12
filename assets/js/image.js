@@ -88,7 +88,7 @@ function updatePromptCount() {
   const over = !!(limit && n > limit);
   // 正常不显示字数，只有超出上限才显示（无限制的模型永远不会超出，始终隐藏）
   // 样式：当前字数橙色，「/上限 字符数」灰色，如 9012/9000 字符数
-  c.style.display = over ? '' : 'none';
+  c.hidden = !over;
   if (over) {
     c.innerHTML = '<span class="pc-n">' + n + '</span><span class="pc-l">/' + limit + ' 字符数</span>';
     c.title = '超过上限时只截断对应模型的请求，其他模型不受影响';
@@ -613,7 +613,13 @@ function stopGen() {
 // 即梦式：点输入框左下角「＋」选择，或直接把图片拖进大输入框；选中后在左侧相册列以拍立得卡片显示
 
 const refFileInput = document.getElementById('refFile');
-refFileInput.addEventListener('change', () => { if (refFileInput.files.length) addRefImages(refFileInput.files, 1); });   // 兜底：遗留单选框，正常走 refFile2 的卡片式添加
+if (refFileInput) {
+  refFileInput.addEventListener('change', () => {
+    const max = (typeof state._genMode !== 'undefined' && state._genMode !== 'i2i') ? 1 : undefined;   // 文生图：最多一张
+    if (refFileInput.files.length) addRefImages(refFileInput.files, max);
+    refFileInput.value = '';
+  });
+}
 const composerEl = document.getElementById('composer');
 if (composerEl) {
   ['dragover','dragenter'].forEach(ev => composerEl.addEventListener(ev, e => { e.preventDefault(); composerEl.classList.add('dragover'); }));
@@ -657,7 +663,7 @@ function syncRefColVisibility() {
   if (!refCol) return;
   const i2i = typeof state._genMode !== 'undefined' && state._genMode === 'i2i';
   const ok = i2i || state.refImages.length > 0 || (typeof refImageSupported === 'function' && refImageSupported());
-  refCol.style.display = ok ? '' : 'none';
+  refCol.hidden = !ok;
 }
 
 // 文生图最多一张参考图：从图生图切回文生图时，多余的裁掉
@@ -669,18 +675,9 @@ function capRefImagesForMode() {
     renderRefThumbs();
   }
 }
-const refFileInput2 = document.getElementById('refFile2');
-if (refFileInput2) {
-  refFileInput2.addEventListener('change', () => {
-    const max = (typeof state._genMode !== 'undefined' && state._genMode !== 'i2i') ? 1 : undefined;   // 文生图：最多一张
-    if (refFileInput2.files.length) addRefImages(refFileInput2.files, max);
-    refFileInput2.value = '';
-  });
-}
 function triggerRefAdd() {
   // 文生图/图生图统一走图生图式卡片添加（同一个多选框）；文生图的上限 1 张在 addRefImages 里裁掉
-  const inp = document.getElementById('refFile2');
-  if (inp) inp.click();
+  if (refFileInput) refFileInput.click();
 }
 async function addRefImages(files, max) {
   let list = Array.from(files).filter(f => f.type.startsWith('image/'));

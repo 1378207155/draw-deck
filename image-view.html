@@ -47,14 +47,14 @@
     <div class="nav-item" data-key="bg" data-title="背景" id="bgApertureBtn"><span class="icon-wrapper"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-nav-bg"/></svg></span><span class="nav-label">背景</span><span class="tooltip">背景</span></div>
   </div>
 </aside>
-<div class="wrap">
+<main class="wrap">
   <!-- 文生图（即梦式大输入框：工具收进左下角，点击弹出设置） -->
   <div class="panel show" id="panel-image">
     <div class="card">
       <div id="result">
         <!-- 空状态：灵感引导区（有消息后由 CSS :has(.chat-msg) 隐藏） -->
         <div class="hero-section" id="heroSection">
-          <div class="hero-title">让想象力照进现实</div>
+          <h1 class="hero-title">让想象力照进现实</h1>
           <div class="hero-subtitle">输入一段描述，或者从下面的灵感中挑选一个开始</div>
           <div class="gallery">
             <div class="gallery-item item-1"></div>
@@ -66,56 +66,55 @@
       </div>
       <div id="err" class="err"></div>
     </div>
-      <div class="composer" id="composer">
-        <div class="composer-main" id="composerMain">
-        <!-- 图生图：左侧参考图相册堆叠（拍立得卡片、随机微斜、悬浮展开、查看全部） -->
-        <div class="ref-col" id="refCol" style="display:none">
-          <div class="ref-thumbs" id="refThumbs"></div>
+    <div class="composer" id="composer">
+      <div class="composer-main" id="composerMain">
+      <!-- 图生图：左侧参考图相册堆叠（拍立得卡片、随机微斜、悬浮展开、查看全部） -->
+      <div class="ref-col" id="refCol" hidden>
+        <div class="ref-thumbs" id="refThumbs"></div>
+      </div>
+      <div class="prompt-field">
+        <textarea id="prompt" class="composer-input" aria-label="提示词" placeholder=" "></textarea>
+        <!-- 打字机占位：空且未聚焦时循环演示提示语（聚焦/有内容时由 CSS 隐藏） -->
+        <div class="typewriter-placeholder" aria-hidden="true">
+          <span id="typeText"></span><span class="tw-cursor"></span>
         </div>
-        <div class="prompt-field">
-          <textarea id="prompt" class="composer-input" aria-label="提示词" placeholder=" "></textarea>
-          <!-- 打字机占位：空且未聚焦时循环演示提示语（聚焦/有内容时由 CSS 隐藏） -->
-          <div class="typewriter-placeholder" aria-hidden="true">
-            <span id="typeText"></span><span class="tw-cursor"></span>
-          </div>
-          <span class="prompt-count" id="promptCountZh" style="display:none"></span>
-        </div>
-        </div>
-        <div class="ref-view-expanded" id="refViewExpanded" hidden>
-          <div class="ref-view-head">
-            <div class="ref-view-actions">
-              <button type="button" class="ref-view-clear" data-action="clear-ref-images">清空全部素材</button>
-              <div class="ref-collapse-wrap">
-                <button type="button" class="ref-view-collapse" data-action="collapse-ref-view" aria-label="收起素材面板"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/></svg></button>
-                <div class="ref-collapse-tip">收起素材面板</div>
-              </div>
+        <span class="prompt-count" id="promptCountZh" hidden></span>
+      </div>
+      </div>
+      <div class="ref-view-expanded" id="refViewExpanded" hidden>
+        <div class="ref-view-head">
+          <div class="ref-view-actions">
+            <button type="button" class="ref-view-clear" data-action="clear-ref-images">清空全部素材</button>
+            <div class="ref-collapse-wrap">
+              <button type="button" class="ref-view-collapse" data-action="collapse-ref-view" aria-label="收起素材面板"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/></svg></button>
+              <div class="ref-collapse-tip">收起素材面板</div>
             </div>
           </div>
-          <div class="ref-view-grid" id="refGridBody"></div>
         </div>
-        <div class="composer-bar">
-          <div class="composer-tools">
-            <button type="button" class="cbtn cbtn-mode" id="btnModePick" data-action="open-mode-picker"><svg id="modeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><span id="modeSummary">文生图</span><svg class="mode-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-            <button type="button" class="cbtn" id="btnModelPick" data-action="open-model-picker"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="#i-model"/></svg>模型<span id="pickSummary" class="cbtn-sum"></span></button>
-            <button type="button" class="cbtn" id="btnSizeSettings" data-action="open-size-settings"><svg class="ico-sm" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="#i-size"/></svg>生成设置<span id="sizeSummary" class="cbtn-sum"></span></button>
-            <button type="button" class="cbtn" id="btnCountPick" data-action="open-count-picker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-count"/></svg><span id="countSummary" class="cbtn-sum"></span></button>
-            <button type="button" class="cbtn i2i-only" id="btnDescModel" data-action="open-desc-picker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-desc"/></svg>反推<span id="descSummary" class="cbtn-sum"></span></button>
-            <button type="button" class="cbtn" id="btnPromptLib" data-action="open-prompt-lib"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-prompt-lib"/></svg>提示词库</button>
-          </div>
-          <div class="composer-acts">
-            <!-- 主键：空闲=生成（上箭头），生成中=停止（方块），点击由 composerMainBtn 分发 -->
-            <button type="button" id="btnGen" class="cbtn-send" disabled data-action="composer-submit" data-tip="请输入提示词"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
-          </div>
+        <div class="ref-view-grid" id="refGridBody"></div>
+      </div>
+      <div class="composer-bar">
+        <div class="composer-tools">
+          <button type="button" class="cbtn cbtn-mode" id="btnModePick" data-action="open-mode-picker"><svg id="modeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><span id="modeSummary">文生图</span><svg class="mode-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <button type="button" class="cbtn" id="btnModelPick" data-action="open-model-picker"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="#i-model"/></svg>模型<span id="pickSummary" class="cbtn-sum"></span></button>
+          <button type="button" class="cbtn" id="btnSizeSettings" data-action="open-size-settings"><svg class="ico-sm" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="#i-size"/></svg>生成设置<span id="sizeSummary" class="cbtn-sum"></span></button>
+          <button type="button" class="cbtn" id="btnCountPick" data-action="open-count-picker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-count"/></svg><span id="countSummary" class="cbtn-sum"></span></button>
+          <button type="button" class="cbtn i2i-only" id="btnDescModel" data-action="open-desc-picker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-desc"/></svg>反推<span id="descSummary" class="cbtn-sum"></span></button>
+          <button type="button" class="cbtn" id="btnPromptLib" data-action="open-prompt-lib"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#i-prompt-lib"/></svg>提示词库</button>
         </div>
-        <input type="file" id="refFile" accept="image/*" hidden>
-      <input type="file" id="refFile2" accept="image/*" multiple hidden>
+        <div class="composer-acts">
+          <!-- 主键：空闲=生成（上箭头），生成中=停止（方块），点击由 composerMainBtn 分发 -->
+          <button type="button" id="btnGen" class="cbtn-send" disabled data-action="composer-submit" data-tip="请输入提示词"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
+        </div>
+      </div>
+      <input type="file" id="refFile" accept="image/*" multiple hidden>
       <input type="file" id="batchFile" accept="image/*" multiple hidden>
-      </div>
-      <!-- 回到底部（示例同款）：滚离底部时显示，点击平滑回到底部；位置由 init.js 计算（右缘对齐内容列、底部跟随输入框高度） -->
-      <div class="scroll-bottom-btn" id="scrollBottomBtn" role="button" tabindex="0" aria-label="回到底部">
-        <span>回到底部</span>
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 6 12 12 18 6"></polyline><polyline points="6 13 12 19 18 13"></polyline></svg>
-      </div>
+    </div>
+    <!-- 回到底部（示例同款）：滚离底部时显示，点击平滑回到底部；位置由 init.js 计算（右缘对齐内容列、底部跟随输入框高度） -->
+    <div class="scroll-bottom-btn" id="scrollBottomBtn" role="button" tabindex="0" aria-label="回到底部">
+      <span>回到底部</span>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 6 12 12 18 6"></polyline><polyline points="6 13 12 19 18 13"></polyline></svg>
+    </div>
   </div>
   <!-- 文生视频 -->
   <div class="panel" id="panel-video">
@@ -133,7 +132,7 @@
           <div class="dz-icon"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></div>
           <div class="dz-text">点击选择或拖拽一张角色设定图，所有场景按此人物保持外观一致</div>
         </div>
-        <div id="vRefPreviewRow" class="v-ref-preview-row" style="display:none">
+        <div id="vRefPreviewRow" class="v-ref-preview-row" hidden>
           <img id="vRefPreview" class="dz-thumb dz-thumb-lg" alt="角色参考图" title="点击放大查看" data-action="preview-video-ref">
           <span id="vRefName" class="dz-name"></span>
           <button type="button" id="btnClearRef" class="ghost" data-action="clear-video-ref">移除</button>
@@ -152,8 +151,8 @@
       <div class="v-actions">
         <button type="button" id="btnVideoSettings" class="btn-settings" data-action="open-video-settings">⚙️ <span id="videoSummary">分辨率 · 时长</span></button>
         <button id="btnGenVideo" data-action="gen-video">🎬 同时生成</button>
-        <button id="btnDlAllVideo" class="btn-dl btn-dl-lg" data-action="download-all-videos" style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>批量下载</button>
-        <button id="btnStopVideo" class="ghost" data-action="stop-video" style="display:none">⏹ 停止</button>
+        <button id="btnDlAllVideo" class="btn-dl btn-dl-lg" data-action="download-all-videos" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>批量下载</button>
+        <button id="btnStopVideo" class="ghost" data-action="stop-video" hidden>⏹ 停止</button>
       </div>
       <div id="vResults"></div>
       <div id="vState" class="hint v-state"></div>
@@ -206,7 +205,7 @@
       </div>
     </div>
   </div>
-</div>
+</main>
 <div class="lightbox" id="lightbox">
   <div class="lb-stage" id="lbStage">
     <img id="lightboxImg" alt="大图" >
@@ -231,7 +230,7 @@
       <button class="lb-ic" data-action="lb-close" title="关闭 (Esc)">✕</button>
     </div>
   </div>
-  <div class="lb-bottom" id="lbRail" style="display:none">
+  <div class="lb-bottom" id="lbRail" hidden>
     <span class="lb-rail-label">模型</span>
     <div id="lbGroups" class="lb-groups"></div>
   </div>
@@ -239,9 +238,13 @@
   <!-- 刷新时立即恢复当前标签：内联脚本在外部模块加载前同步执行，避免"先第一个再当前"的闪烁（不依赖缓存/CSS） -->
 <script>
 (function () {
-  var keys = ['image', 'video', 'keys', 'docs'];
   var h = (location.hash || '').replace('#', '');
-  if (keys.indexOf(h) < 0) return;
+  var tabItems = document.querySelectorAll('.nav-item[data-action="switch-tab"]');
+  var i, valid = false;
+  for (i = 0; i < tabItems.length; i++) {
+    if (tabItems[i].getAttribute('data-key') === h) { valid = true; break; }
+  }
+  if (!valid) return;
   var tabs = document.querySelectorAll('.nav-item');
   var panes = document.querySelectorAll('.panel');
   for (var k = 0; k < tabs.length; k++) tabs[k].classList.remove('active');

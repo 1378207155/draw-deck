@@ -92,7 +92,7 @@ function buildLbGroups() {
     });
   }
   const many = !_lbPlain && !_lbBatch && groups.length > 1;
-  rail.style.display = many ? '' : 'none';             // 只有一个模型（或反推/参考图预览）时不显示底部模型栏
+  rail.hidden = !many;             // 只有一个模型（或反推/参考图预览）时不显示底部模型栏
   if (lb) lb.classList.toggle('has-models', many);     // 画面同步留出底栏高度
   if (!many) return;
   wrap.innerHTML = '';
@@ -158,7 +158,7 @@ function lightboxShow() {
   document.getElementById('lbCounter').textContent = (_lbIdx + 1) + ' / ' + _lbUrls.length;
   document.getElementById('lbDims').textContent = '';
   const _dlBtn = document.getElementById('lbDlBtn');
-  if (_dlBtn) _dlBtn.style.display = _lbPlain ? 'none' : '';   // 反推预览 / 参考图：不显示下载
+  if (_dlBtn) _dlBtn.hidden = _lbPlain;   // 反推预览 / 参考图：不显示下载
   lbSetZoom(1, false);                         // 换图回到「适应窗口」
   img.classList.add('lb-loading');             // 立即隐藏旧图，避免新图未加载时仍显示上一张
   if (tip) tip.classList.add('show');
