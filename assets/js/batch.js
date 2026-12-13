@@ -1,6 +1,6 @@
 import { state, _ssGet, _ssSet } from './state.js';
 import { bindPills, compressImage, currentSize, genLoaderHTML, getPicker, keyAgnes, keyForModel, keyMS, keySense, modelLabel, rerollLoader, scrollImagePanelToBottom, selectedModels, showErr, updateBtn } from './common.js';
-import { fetchImageBlob, genOne, imgFailed, imgLoaded, imgUrl, reservedRatio } from './image.js';
+import { attachUsePromptBtn, fetchImageBlob, genOne, imgFailed, imgLoaded, imgUrl, reservedRatio } from './image.js';
 import { clearBatchImages, registerBatchImage, reversePrompt, showBatchLightbox, showLightbox } from './viewer.js';
 
 // 批量面板初始化：依赖弹层 DOM（在 common 建好弹层后调用）
@@ -161,6 +161,7 @@ async function batchRun(opts) {
 
       row.item.classList.remove('reving');   // 反推结束：移除骨架屏 + 流光进度条
       row.promptEl.textContent = prompt;   // 反推完成：显示完整提示词（与文生图一致）
+      attachUsePromptBtn(row.promptEl, prompt);   // 卡片末尾「使用提示词」：点击填回输入框
 
       const grid = document.createElement('div');
       grid.className = 'gen-grid';

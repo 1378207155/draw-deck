@@ -501,6 +501,13 @@
   @supports (-moz-appearance: none) {
     .chat-prompt { scrollbar-width:thin; scrollbar-color:rgba(15,23,42,.22) transparent; }
   }
+  /* 提示词卡片末尾「使用提示词」：纯 inline 小按钮跟随文字流排在末尾（点击填回输入框），
+     文字基线与提示词正文完全一致；收起两行截断态可能被裁掉，展开卡片后完整可见可点 */
+  .chat-prompt-use { display:inline; margin-left:8px;
+    padding:1px 8px 2px; border:0; border-radius:6px; background:transparent; color:var(--muted); font-size:12px; line-height:1.5;
+    font-family:inherit; cursor:pointer; opacity:.8; transition:background .15s, color .15s, opacity .15s; }
+  .chat-prompt-use:hover { background:rgba(0,0,0,.06); color:var(--text); opacity:1; }
+  .chat-prompt-use svg { margin-right:4px; vertical-align:-2px; }   /* 图标底边贴基线会偏高，下移 2px 与文字视觉居中 */
   /* ---------- 反推中占位：白色卡片外壳（参考示例 .card）+ 两条渐变细线 + 底部流动进度条（取代文字；反推完成后移 .reving） ---------- */
   .chat-msg.reving .chat-prompt { display:block; }   /* 骨架阶段按普通块排布，不套 line-clamp；反推中不触发 .expanded */
   .chat-msg.reving .sk-line { display:flex; flex-direction:column; gap:10px;

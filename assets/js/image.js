@@ -9,7 +9,7 @@ export function initImage() {
   updateLibCount();
 }
 
-export { capRefImagesForMode, clearLib, clearRefImages, closePromptLib, composerMainBtn, DL_ICON, fetchImageBlob, fillText, genOne, imgFailed, imgLoaded, imgUrl, openPromptLib, PREVIEW_ACT_BTN_HTML, REF_ACT_BTN_HTML, removeFromLib, removeRefImage, renderLib, reservedRatio, retrySlot, syncRefColVisibility, toggleRefView, triggerRefAdd, updatePromptCount, useAsRefImage, usePrompt, pruneRefForSelection };
+export { attachUsePromptBtn, capRefImagesForMode, clearLib, clearRefImages, closePromptLib, composerMainBtn, DL_ICON, fetchImageBlob, fillText, genOne, imgFailed, imgLoaded, imgUrl, openPromptLib, PREVIEW_ACT_BTN_HTML, REF_ACT_BTN_HTML, removeFromLib, removeRefImage, renderLib, reservedRatio, retrySlot, syncRefColVisibility, toggleRefView, triggerRefAdd, updatePromptCount, useAsRefImage, usePrompt, pruneRefForSelection };
 
 // ---------- 提示词输入（即梦式单输入框，无双栏翻译） ----------
 // 含中日韩表意字 / 假名 / 谚文即视为「非英文」（提示词库按内容判断语言用）
@@ -22,6 +22,20 @@ function fillText(text) {
   if (ta) { ta.value = text; ta.focus(); }
   updatePromptCount();
   updateBtn();
+}
+// 提示词卡片末尾「使用提示词」小按钮：点击把卡片里的提示词填回输入框（与提示词库同行为）
+// 按钮作为 .chat-prompt 的最后一个内联子元素，跟随文字流排布在末尾（收起两行截断时可能被裁，展开卡片后完整可见）
+function attachUsePromptBtn(promptEl, text) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'chat-prompt-use';
+  b.setAttribute('aria-label', '使用提示词');
+  b.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>使用提示词';
+  b.addEventListener('click', function (e) {
+    e.stopPropagation();
+    fillText(text);
+  });
+  promptEl.appendChild(b);
 }
 // ---------- 输入框打字机占位：空且未聚焦时循环演示提示语（聚焦/有内容由 CSS 隐藏） ----------
 (function () {
@@ -550,6 +564,7 @@ async function generate() {
   const promptEl = document.createElement('div');
   promptEl.className = 'chat-prompt';
   promptEl.textContent = prompt;   // 单一文字：默认两行截断，悬停时自身变为可滚动卡片
+  attachUsePromptBtn(promptEl, prompt);   // 卡片末尾「使用提示词」：点击填回输入框
   promptWrap.appendChild(promptEl);
   msg.appendChild(promptWrap);
   const grid = document.createElement('div');
