@@ -107,8 +107,8 @@
   .sidebar.collapsed .nav-item.tip-off .tooltip { visibility:hidden; opacity:0; transform:translateY(-50%) translateX(-4px); }   /* 点击后隐藏气泡（鼠标移出侧边栏后恢复） */
   .tooltip kbd { font-family:inherit; font-size:10px; color:#a3a3a3; padding:1px 4px;
     border:1px solid rgba(0,0,0,.1); border-radius:4px; }
-  /* 底部 */
-  .sidebar-foot { padding:8px; border-top:1px solid rgba(0,0,0,.07); }
+  /* 底部：图标之间留 4px 间距，不再紧贴 */
+  .sidebar-foot { padding:8px; border-top:1px solid rgba(0,0,0,.07); display:flex; flex-direction:column; gap:4px; }
   /* JS 未就绪时隐藏侧边栏（恢复当前标签后再显示，避免刷新闪烁） */
   html.pre-js .sidebar, html.pre-js .panel { visibility:hidden; }
   .panel { display:none; }
