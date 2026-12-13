@@ -2,7 +2,7 @@ import { state, _ssGet, _ssSet, _ssGetJson, _ssSetJson } from './state.js';
 import { capRefImagesForMode, pruneRefForSelection, renderLib, syncRefColVisibility, updatePromptCount } from './image.js';
 import { VIDEO_MODEL_LIST, vPickRefresh } from './video.js';
 
-export { API_AGNES, API_CF, API_MS, API_SENSE, applySingleKeepOne, bindPills, checkAllModels, closeModelPicker, closeSizeSettings, compressImage, currentSize, genLoaderHTML, getKey, getPicker, isAll, isCFKey, isMSKey, keyAgnes, keyCFAccount, keyForModel, keyMS, keySense, loadScript, modelAbbr, modelLabel, MODEL_AGNES_21, MODEL_AGNES_25, MODEL_CF_KLEIN_4B, MODEL_CF_KLEIN_9B, MODEL_SENSE, msModelId, openCountPicker, openModelPicker, openModePicker, openSizeSettings, PROMPT_MAX_AGNES, PROMPT_MAX_CF_FLUX, PROMPT_MAX_MS, promptLimitFor, refImageSupported, rerollLoader, restoreCount, restoreModels, restoreSize, saveKeysNow, scrollImagePanelToBottom, selectedModels, setMode, showErr, showToast, sleepStoppable, switchTab, TAB_KEYS, toggleKeyUI, truncatePrompt, updateBtn, updatePickSummary };
+export { API_AGNES, API_CF, API_MS, API_SENSE, applySingleKeepOne, bindPills, checkAllModels, closeModelPicker, closeSizeSettings, compressImage, currentSize, genLoaderHTML, getKey, getPicker, isAll, isCFKey, isMSKey, keyAgnes, keyCFAccount, keyForModel, keyMS, keySense, loadScript, modelAbbr, modelLabel, MODEL_AGNES_21, MODEL_AGNES_25, MODEL_CF_KLEIN_4B, MODEL_CF_KLEIN_9B, MODEL_SENSE, msModelId, openCountPicker, openModelPicker, openModePicker, openSizeSettings, PROMPT_MAX_AGNES, PROMPT_MAX_CF_FLUX, PROMPT_MAX_MS, promptLimitFor, refImageSupported, rerollLoader, restoreCount, restoreModels, restoreSize, saveKeysNow, scrollImagePanelToBottom, selectedModels, setMode, showErr, showToast, sleepStoppable, sizeForModel, switchTab, TAB_KEYS, toggleKeyUI, truncatePrompt, updateBtn, updatePickSummary };
 
 const API_SENSE = "https://token.sensenova.cn";
 const MODEL_SENSE = "sensenova-u1.6-lite";
@@ -543,12 +543,34 @@ function targetSizeFor(mode) {
   const th = rw >= rh ? Math.round(edge * rh / rw) : edge;
   return nearestSize(list, tw + 'x' + th);
 }
-// 当前生效的最终像素尺寸（生成与摘要统一从这里取值）
+// 「比例+分辨率」的原始目标像素（不依赖任何模型的档位表）：如 16:9 + 2K → 2048x1152
+function rawTargetFor(mode) {
+  if (!mode || mode.ratio === 'auto') return '1024x1024';
+  const p = String(mode.ratio).split(':');
+  const rw = +p[0] || 1, rh = +p[1] || 1;
+  const ratioDef = SIZE_RATIOS.find(function (r) { return r.id === mode.ratio; });
+  const resDef = SIZE_RES.find(function (r) { return r.id === mode.res; });
+  const edge = ((ratioDef && ratioDef.base) || 1024) * ((resDef && resDef.mul) || 2);
+  const tw = rw >= rh ? edge : Math.round(edge * rw / rh);
+  const th = rw >= rh ? Math.round(edge * rh / rw) : edge;
+  return tw + 'x' + th;
+}
+// 单模型生效尺寸（多选智能尺寸的核心）：每个模型独立吸附到「自己档位表」里最接近用户意图的档位，
+// 不再要求所有勾选模型共用同一尺寸（旧的交集逻辑常把可选项压成只剩一两个尺寸）
+// - 比例=智能：返回该模型自己的默认档（档位表第一项）
+// - 固定尺寸模型：返回固定值
+function sizeForModel(mk) {
+  const list = MODEL_SIZES[mk];
+  if (!list) return SIZE_FIXED_CF_FLUX;
+  if (state.sizeMode.ratio === 'auto') return list[0];
+  return nearestSize(list, rawTargetFor(state.sizeMode));
+}
+// 当前生效的最终像素尺寸（摘要显示用）：单选=该模型档位；多选=第一个选中模型的档位
+// （生成时各模型实际按 sizeForModel 取自己的最近档，不再强制同一尺寸）
 function currentSize() {
-  const list = currentSizeList();
-  if (!list.length) return '';
-  const v = targetSizeFor(state.sizeMode);
-  return (list.indexOf(v) >= 0) ? v : (list[0] || '');
+  const sels = selectedModels();
+  if (!sels.length) return '1024x1024';
+  return sizeForModel(sels[0]);
 }
 // 旧版 size_sel 迁移：反查最接近的「比例+分辨率」组合
 function bestPairFor(size) {
@@ -597,13 +619,17 @@ function renderSizeMode() {
     });
   });
   // 分辨率胶囊：隐藏「与更低档位吸附到同一尺寸」的档位（如 msKrea2 上限 2048，3K/4K 会与 2K 相同，不显示）
+  // 多选智能：按每个模型各自的档位表吸附，只有「所有选中模型」都与低档位相同时才隐藏（某一家到顶不连累其它家）
   const calcRatio = (state.sizeMode.ratio && state.sizeMode.ratio !== 'auto') ? state.sizeMode.ratio : '1:1';
-  let prevResSize = null;
+  let sizeLists = selectedModels().filter(function (mk) { return MODEL_SIZES[mk]; }).map(function (mk) { return MODEL_SIZES[mk]; });
+  if (selectedModels().length > 0 && !sizeLists.length) sizeLists = [[SIZE_FIXED_CF_FLUX]];   // 全是固定尺寸模型：各档都吸附到同一值
+  let prevResSizes = sizeLists.length ? sizeLists.map(function () { return null; }) : null;
   const hiddenRes = {};
   SIZE_RES.forEach(function (r) {
-    const t = targetSizeFor({ ratio: calcRatio, res: r.id, cw: 1536, ch: 1536 });
-    if (prevResSize !== null && t === prevResSize) hiddenRes[r.id] = true;
-    prevResSize = t;
+    const t = rawTargetFor({ ratio: calcRatio, res: r.id });
+    const sizes = sizeLists.map(function (list) { return nearestSize(list, t); });
+    if (prevResSizes && sizes.every(function (s, i) { return s === prevResSizes[i]; })) hiddenRes[r.id] = true;
+    prevResSizes = sizes;
   });
   // 当前选中的分辨率若被隐藏，回退到最高可见档并同步尺寸/摘要
   if (hiddenRes[state.sizeMode.res]) {
@@ -650,6 +676,10 @@ function updateSizeSummary() {
   const el = document.getElementById('sizeSummary');
   if (!el) return;
   el.textContent = currentSize() || '—';
+  // 多选且各家实际尺寸不一致时，摘要显示第一个模型的档位，悬停提示「各模型独立吸附」
+  const sels = selectedModels();
+  const sizes = sels.filter(function (mk) { return MODEL_SIZES[mk]; }).map(function (mk) { return sizeForModel(mk); });
+  el.title = (sels.length > 1 && new Set(sizes).size > 1) ? '多选：各模型自动吸附自身最接近档位' : '';
 }
 function openSizeSettings() { getPicker('sizeSettings').open(); }
 function closeSizeSettings() { getPicker('sizeSettings').close(); }
@@ -729,7 +759,15 @@ function updateSizeOptions() {
   _sizeModelNote = '';
   if (sels.length === 1 && !MODEL_SIZES[sels[0]]) _sizeModelNote = '该模型输出尺寸固定，不随此处选择变化。';
   else if (fixedOnly) _sizeModelNote = '所选模型输出尺寸都固定，此处仅供占位。';
-  // 尺寸由「比例+分辨率」经 currentSize() 推导，模型变化时自动吸附到新模型支持的最接近档位，无需隐藏下拉
+  else if (rigid.length > 1) {
+    // 多选智能尺寸：各模型独立吸附自己的最近档；实际尺寸不一致时列出各家生效值（最多列 4 家）
+    const distinct = Array.from(new Set(rigid.map(function (mk) { return sizeForModel(mk); })));
+    if (distinct.length > 1) {
+      const parts = rigid.slice(0, 4).map(function (mk) { return modelLabel(mk) + ' ' + sizeForModel(mk); });
+      _sizeModelNote = '多选：各模型自动吸附自身最接近档位 — ' + parts.join(' / ') + (rigid.length > 4 ? ' / …' : '');
+    }
+  }
+  // 尺寸由「比例+分辨率」推导，各模型经 sizeForModel 吸附到自身支持的最接近档位，无需隐藏下拉
   updateSizeHint();
   renderSizeMode();
   updateSizeSummary();

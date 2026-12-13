@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { API_AGNES, API_CF, API_MS, API_SENSE, compressImage, currentSize, genLoaderHTML, getKey, getPicker, isCFKey, isMSKey, keyCFAccount, keyForModel, MODEL_AGNES_21, MODEL_AGNES_25, MODEL_CF_KLEIN_4B, MODEL_CF_KLEIN_9B, MODEL_SENSE, modelLabel, msModelId, PROMPT_MAX_AGNES, PROMPT_MAX_CF_FLUX, PROMPT_MAX_MS, promptLimitFor, refImageSupported, rerollLoader, saveKeysNow, scrollImagePanelToBottom, selectedModels, showErr, showToast, sleepStoppable, truncatePrompt, updateBtn } from './common.js';
+import { API_AGNES, API_CF, API_MS, API_SENSE, compressImage, genLoaderHTML, getKey, getPicker, isCFKey, isMSKey, keyCFAccount, keyForModel, MODEL_AGNES_21, MODEL_AGNES_25, MODEL_CF_KLEIN_4B, MODEL_CF_KLEIN_9B, MODEL_SENSE, modelLabel, msModelId, PROMPT_MAX_AGNES, PROMPT_MAX_CF_FLUX, PROMPT_MAX_MS, promptLimitFor, refImageSupported, rerollLoader, saveKeysNow, scrollImagePanelToBottom, selectedModels, showErr, showToast, sleepStoppable, sizeForModel, truncatePrompt, updateBtn } from './common.js';
 import { downloadImage, showRefLightbox } from './viewer.js';
 import { i2iGenerate, stopBatch } from './batch.js';
 
@@ -494,10 +494,10 @@ async function retrySlot(mk, idx) {
   const slot = m.slots[idx];
   if (!slot || state._stopGen) return;
   slot.classList.remove('error', 'loaded');   // 清除之前的状态，让转圈显示出来
-  const ratio = reservedRatio(mk, ctx.size);
+  const ratio = reservedRatio(mk, ctx.size[mk]);   // ctx.size 是按模型快照的尺寸表
   slot.innerHTML = slotSkeleton(idx, ratio, '图片 ' + (idx+1) + ' 重试中…');
   try {
-    const url = await genOne(mk, ctx.prompt, ctx.size, m.key);
+    const url = await genOne(mk, ctx.prompt, ctx.size[mk], m.key);
     slot.innerHTML = renderSlot(idx, url, ratio);
   } catch (e) {
     slot.innerHTML = renderFail(mk, idx, e);
@@ -532,7 +532,6 @@ async function generate() {
   // 参考图仅在「单选 Agnes」时生效；其余情形（多选/非 Agnes）已在勾选切换时静默清除，这里再兜底清一次（不弹提示）
   if (typeof pruneRefForSelection === 'function') pruneRefForSelection();
 
-  const size = currentSize();
   const btn = document.getElementById('btnGen');
   const err = document.getElementById('err');
   const result = document.getElementById('result');
@@ -544,6 +543,10 @@ async function generate() {
   const skipped = allSel.filter(mk => !keyForModel(mk));
   if (!models.length) { showErr('勾选的模型都没有可用的 API Key：' + skipped.map(modelLabel).join('、') + '（请到「API Key」页签填写）'); return; }
   if (skipped.length) showErr('⚠️ 已跳过未填 Key 的模型：' + skipped.map(modelLabel).join('、'));
+
+  // 多选智能尺寸：每个模型独立吸附「自己档位表」里最接近所选比例/分辨率的档位（本次生成开始时快照，生成中改设置不影响）
+  const sizeMap = {};
+  models.forEach(mk => { sizeMap[mk] = sizeForModel(mk); });
 
   err.innerText = '';
   // 圆形主键切换为停止键（方块图标，不再禁用——要点它能停）
@@ -573,7 +576,7 @@ async function generate() {
   result.appendChild(msg);
   rerollLoader(); // 每次生成随机一种加载动效，本次所有格子统一
   models.forEach(mk => {
-    const ratio = reservedRatio(mk, size);
+    const ratio = reservedRatio(mk, sizeMap[mk]);
     const slots = [];
     for (let i = 0; i < TOTAL; i++) {
       const slot = document.createElement('div');
@@ -590,8 +593,8 @@ async function generate() {
   scrollImagePanelToBottom();   // 必须在格子全部加入后再滚：平滑滚动的目标值取调用时的 scrollHeight，
                                 // 若在空 grid 时调用，目标会差一行图片的高度，最后一行被输入框盖住
 
-  // 记录本次上下文（供失败单张重试）
-  _lastCtx = { prompt, size, models: {} };
+  // 记录本次上下文（供失败单张重试）；size 为按模型快照的尺寸表
+  _lastCtx = { prompt, size: sizeMap, models: {} };
   models.forEach(mk => { _lastCtx.models[mk] = { key: keyForModel(mk), slots: secs[mk].slots }; });
 
   // 计时开始
@@ -607,7 +610,7 @@ async function generate() {
     if (state._stopGen) return;
     const m = _lastCtx.models[mk];
     const slots = m.slots;
-    const ratio = reservedRatio(mk, size);
+    const ratio = reservedRatio(mk, sizeMap[mk]);
     await poolRun(slots, modelConcurrency(mk), async (i) => {
       if (state._stopGen) {
         slots[i].remove();
@@ -616,7 +619,7 @@ async function generate() {
       slots[i].innerHTML = slotSkeleton(i, ratio, '图片 ' + (i+1) + ' 生成中…');
       let url = null;
       try {
-        url = await genOne(mk, prompt, size, m.key, state._genAbort.signal);
+        url = await genOne(mk, prompt, sizeMap[mk], m.key, state._genAbort.signal);
       } catch (e1) {
         if (state._stopGen || (e1 && e1.name === 'AbortError')) { slots[i].remove(); return; }
         if (e1 && e1._rateLimit) {
@@ -628,7 +631,7 @@ async function generate() {
             await sleepStoppable(waitSec * 1000, state._genAbort.signal);
             if (state._stopGen) { slots[i].remove(); return; }
             try {
-              url = await genOne(mk, prompt, size, m.key, state._genAbort.signal);
+              url = await genOne(mk, prompt, sizeMap[mk], m.key, state._genAbort.signal);
               done = true;
             } catch (e2) {
               if (!(e2 && e2._rateLimit)) {
@@ -648,7 +651,7 @@ async function generate() {
         } else {
           // 非限流：保持原有「立即重试一次」逻辑（网络抖动/上游偶发 5xx 常见）
           try {
-            url = await genOne(mk, prompt, size, m.key, state._genAbort.signal);
+            url = await genOne(mk, prompt, sizeMap[mk], m.key, state._genAbort.signal);
           } catch (e2) {
             slots[i].innerHTML = renderFail(mk, i, e2);
             slots[i].classList.add('error');

@@ -1,5 +1,5 @@
 import { state, _ssGet, _ssSet } from './state.js';
-import { bindPills, compressImage, currentSize, genLoaderHTML, getPicker, keyAgnes, keyForModel, keyMS, keySense, modelLabel, rerollLoader, scrollImagePanelToBottom, selectedModels, showErr, updateBtn } from './common.js';
+import { bindPills, compressImage, genLoaderHTML, getPicker, keyAgnes, keyForModel, keyMS, keySense, modelLabel, rerollLoader, scrollImagePanelToBottom, selectedModels, showErr, sizeForModel, updateBtn } from './common.js';
 import { attachUsePromptBtn, fetchImageBlob, genOne, imgFailed, imgLoaded, imgUrl, reservedRatio } from './image.js';
 import { clearBatchImages, registerBatchImage, reversePrompt, showBatchLightbox, showLightbox } from './viewer.js';
 
@@ -100,7 +100,9 @@ async function batchRun(opts) {
   const descKey = batchDescKey(provider);
   const models = selectedModels().filter(function (mk) { return keyForModel(mk); });
   const count = Math.max(1, state._countSel || 1);
-  const size = currentSize() || '1024x1024';
+  // 多选智能尺寸：每个模型独立吸附「自己档位表」里最接近所选比例/分辨率的档位
+  const sizeMap = {};
+  models.forEach(function (mk) { sizeMap[mk] = sizeForModel(mk) || '1024x1024'; });
 
   if (!descKey) { batchLog('请先在「API Key」页签填写反推模型所需的 Key'); return; }
   if (!models.length) { batchLog('请先勾选至少一个已填 Key 的生成模型'); return; }
@@ -168,7 +170,7 @@ async function batchRun(opts) {
       row.item.appendChild(grid);
 
       // 本行格子宽高比跟随所选尺寸（源图与生成图一致，避免源图被裁成 1:1）
-      const rowRatio = reservedRatio(models[0] || '', size);
+      const rowRatio = reservedRatio(models[0] || '', sizeMap[models[0]] || '1024x1024');
       // 源图：复用 gen-slot 样式 + 左上角「源图」白色角标；不给 data-label、并隐藏底部悬停渐变，去掉悬停标签
       const srcCell = document.createElement('div');
       srcCell.className = 'gen-slot bi-src-cell';
@@ -195,7 +197,7 @@ async function batchRun(opts) {
         for (let c = 0; c < count; c++) {
           const cell = document.createElement('div');
           cell.className = 'gen-slot';
-          cell.style.aspectRatio = reservedRatio(mk, size);   // 格子宽高比跟随所选尺寸
+          cell.style.aspectRatio = reservedRatio(mk, sizeMap[mk]);   // 格子宽高比跟随该模型实际生效尺寸
           cell.dataset.model = mk;
           cell.dataset.label = modelLabel(mk);   // 悬停标签：只显示模型名称
           const wrap = document.createElement('div');
@@ -248,7 +250,7 @@ async function batchRun(opts) {
             ev.stopPropagation();
             task.cell.classList.remove('error');
             task.wrap.innerHTML = '<div class="img-loading">' + genLoaderHTML() + '</div>';
-            genOne(mk, task.prompt, size, keyForModel(mk), _batchAbort ? _batchAbort.signal : undefined)
+            genOne(mk, task.prompt, sizeMap[mk], keyForModel(mk), _batchAbort ? _batchAbort.signal : undefined)
               .then(setOk)
               .catch(setFail);
           };
@@ -261,7 +263,7 @@ async function batchRun(opts) {
         };
 
         try {
-          const url = await genOne(mk, task.prompt, size, keyForModel(mk), _batchAbort.signal);
+          const url = await genOne(mk, task.prompt, sizeMap[mk], keyForModel(mk), _batchAbort.signal);
           setOk(url);
         } catch (e) {
           if (_batchStopped || (e && e.name === 'AbortError')) { task.cell.remove(); continue; }
