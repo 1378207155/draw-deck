@@ -87,13 +87,10 @@ function promptLimitFor(mk) {
   if (isMSKey(mk)) return PROMPT_MAX_MS;
   return null;
 }
-// 截断时优先保住结尾自动追加的质量词（generate() 加的那串），避免超长时把 quality 词切掉
-const PROMPT_TAIL = ', masterpiece, best quality, highly detailed';
+// 超长时截断该模型自己的请求（提示词原样发送，不再自动追加质量词，直接截断即可）
 function truncatePrompt(p, max) {
   if (p.length <= max) return p;
-  let head = p, tail = '';
-  if (p.endsWith(PROMPT_TAIL)) { head = p.slice(0, p.length - PROMPT_TAIL.length); tail = PROMPT_TAIL; }
-  return head.slice(0, Math.max(0, max - tail.length)) + tail;
+  return p.slice(0, max);
 }
 
 // 图片转 base64 并压缩
@@ -418,10 +415,11 @@ function updatePickSummary() {
   const c = document.getElementById('pickCount');
   if (c) c.textContent = '已选 ' + n + ' 个模型 · ' + modeTxt;
 }
-// 当前勾选的模型是否支持参考图（Agnes / 商汤 / Qwen-Image / MiniMax-H3 / Fibo / CF Klein 支持；「全部」或含不支持的模型时不支持）
+// 当前勾选的模型是否支持参考图（Agnes / 商汤 / Qwen-Image / MiniMax-H3 / Fibo / CF Klein 支持）
+// 只要有一个选中的模型支持，就显示参考图入口；生成时各模型按自身支持情况决定是否发送
 function refImageSupported() {
   const sels = selectedModels();
-  return sels.length > 0 && sels.every(m => m === 'agnes21' || m === 'agnes25' || m === 'msFibo' || m === 'sensenova' || m === 'msQwen21' || m === 'msMmh3' || m === 'cfKlein4b' || m === 'cfKlein9b');
+  return sels.some(m => m === 'agnes21' || m === 'agnes25' || m === 'msFibo' || m === 'sensenova' || m === 'msQwen21' || m === 'msMmh3' || m === 'cfKlein4b' || m === 'cfKlein9b');
 }
 
 function toggleKeyUI() {
@@ -699,7 +697,7 @@ function applyGenMode() {
     const refCol = document.getElementById('refCol');
     if (refCol) refCol.hidden = !(i2i || refImageSupported());
   }
-  if (typeof capRefImagesForMode === 'function') capRefImagesForMode();   // 文生图：裁到最多一张
+  if (typeof capRefImagesForMode === 'function') capRefImagesForMode();   // 文生图：按所选模型裁掉多余张数（Agnes 6 / 商汤 5 / 其它 1）
   if (typeof pruneRefForSelection === 'function') pruneRefForSelection();   // 相册已保留，切模式后重算文生图发送引用
   // 切换模式时重置参考图视图：收起「查看全部」网格，恢复 composerMain
   const main = document.getElementById('composerMain');
@@ -763,17 +761,33 @@ function getKey() {
 }
 
 // ---------- 全局提示 Toast（自动消失、悬停暂停、带进度条、可手动关闭） ----------
-const _toastIcons = { success: '✓', error: '!', warning: '⚠', info: 'i' };
+// Toast 图标：实心圆 + 白色符号（SVG，与视觉稿一致）；warning 用设计稿同款橙色 #F9A516
+const _toastIconSvg = (color, glyph) =>
+  '<svg viewBox="0 0 1024 1024" width="22" height="22" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><circle cx="512" cy="512" r="469" fill="' + color + '"/>' + glyph + '</svg>';
+const _toastGlyphExclaim = '<rect x="482" y="250" width="60" height="372" rx="30" fill="#fff"/><rect x="482" y="690" width="60" height="60" rx="30" fill="#fff"/>';
+const _toastIcons = {
+  success: _toastIconSvg('#067647', '<path d="M352 532 L472 652 L688 408" stroke="#fff" stroke-width="76" stroke-linecap="round" stroke-linejoin="round" fill="none"/>'),
+  error: _toastIconSvg('#b42318', _toastGlyphExclaim),
+  warning: _toastIconSvg('#F9A516', _toastGlyphExclaim),
+  info: _toastIconSvg('#4f46e5', '<circle cx="512" cy="320" r="44" fill="#fff"/><rect x="482" y="430" width="60" height="290" rx="30" fill="#fff"/>')
+};
+
+// 去重：相同（类型+标题+内容）的提示已在显示时不再叠新条，只重置旧条的倒计时
+const _activeToasts = new Map();
 
 function showToast(opts) {
   const o = opts || {};
   const type = o.type || 'info';
   const title = o.title || '';
   const message = o.message || '';
-  const duration = (typeof o.duration === 'number') ? o.duration : 5000;
+  let duration = (typeof o.duration === 'number') ? o.duration : 5000;
   const dismissible = o.dismissible !== false;
   const region = document.getElementById('toastRegion');
   if (!region) return;
+
+  const key = type + '\u0000' + title + '\u0000' + message;
+  const existing = _activeToasts.get(key);
+  if (existing) { existing.refresh(duration); return; }
 
   const toast = document.createElement('div');
   toast.className = 'toast toast-' + type;
@@ -781,7 +795,7 @@ function showToast(opts) {
   const icon = document.createElement('span');
   icon.className = 'toast-icon';
   icon.setAttribute('aria-hidden', 'true');
-  icon.textContent = _toastIcons[type] || 'i';
+  icon.innerHTML = _toastIcons[type] || _toastIcons.info;
 
   const body = document.createElement('div');
   body.className = 'toast-body';
@@ -809,11 +823,6 @@ function showToast(opts) {
     toast.appendChild(closeBtn);
   }
 
-  const bar = document.createElement('div');
-  bar.className = 'toast-progress';
-  bar.setAttribute('aria-hidden', 'true');
-  toast.appendChild(bar);
-
   region.appendChild(toast);
 
   let remaining = duration;
@@ -823,14 +832,21 @@ function showToast(opts) {
   let closed = false;
 
   function tick(now) {
-    const left = endTime - now;
-    if (left <= 0) { bar.style.transform = 'scaleX(0)'; dismiss(); return; }
-    bar.style.transform = 'scaleX(' + (left / duration) + ')';
+    if (endTime - now <= 0) { dismiss(); return; }
     rafId = requestAnimationFrame(tick);
   }
   function start() {
     endTime = performance.now() + remaining;
     rafId = requestAnimationFrame(tick);
+  }
+  function refresh(d) {
+    if (closed) return;
+    duration = d;
+    remaining = d;
+    if (d > 0 && !paused) {
+      cancelAnimationFrame(rafId);   // 先撤掉在跑的帧，避免双循环
+      start();
+    }   // 暂停中（鼠标悬停）只更新剩余量，resume 时按新值计时
   }
   function pause() {
     if (closed || paused) return;
@@ -848,6 +864,7 @@ function showToast(opts) {
   function dismiss() {
     if (closed) return;
     closed = true;
+    _activeToasts.delete(key);
     cancelAnimationFrame(rafId);
     toast.classList.add('is-leaving');
     toast.addEventListener('animationend', function () { toast.remove(); }, { once: true });
@@ -861,11 +878,8 @@ function showToast(opts) {
   toast.addEventListener('focusin', pause);
   toast.addEventListener('focusout', function (e) { if (!toast.contains(e.relatedTarget)) resume(); });
 
-  if (duration > 0) {
-    start();
-  } else {
-    bar.remove();   // 不自动消失就不需要进度条
-  }
+  if (duration > 0) start();
+  _activeToasts.set(key, { refresh });
 }
 
 function showErr(msg) {

@@ -835,31 +835,22 @@
   .bi-summary { font-size:13px; font-weight:600; color:var(--text); padding:6px 2px; }
 
   /* ---------- 全局提示 Toast（自动消失、悬停暂停、带进度条、可手动关闭） ---------- */
-  .toast-region { position:fixed; top:16px; right:16px; z-index:1300; display:flex; flex-direction:column; gap:10px; width:min(360px, calc(100vw - 32px)); pointer-events:none; }
-  .toast { position:relative; display:flex; gap:10px; align-items:flex-start; padding:12px 14px 14px; background:#fff; border:1px solid var(--border); border-radius:12px; box-shadow:0 8px 24px rgba(16,24,40,.14); overflow:hidden; pointer-events:auto; animation:toastIn .22s ease-out; }
+  .toast-region { position:fixed; top:16px; right:16px; z-index:1300; display:flex; flex-direction:column; align-items:flex-end; gap:10px; pointer-events:none; }
+  .toast { position:relative; display:flex; gap:10px; align-items:flex-start; padding:12px 14px; background:#fff; border:1px solid var(--border); border-radius:12px; box-shadow:0 8px 24px rgba(16,24,40,.14); overflow:hidden; pointer-events:auto; animation:toastIn .22s ease-out; max-width:min(360px, calc(100vw - 32px)); }
   .toast.is-leaving { animation:toastOut .18s ease-in forwards; }
-  .toast.is-paused .toast-progress { opacity:.45; }
   @keyframes toastIn { from { opacity:0; transform:translateX(20px) scale(.98); } to { opacity:1; transform:none; } }
   @keyframes toastOut { to { opacity:0; transform:translateX(24px) scale(.96); } }
-  .toast-icon { flex:0 0 auto; width:22px; height:22px; display:grid; place-items:center; border-radius:50%; font-size:13px; font-weight:700; line-height:1; margin-top:1px; }
+  .toast-icon { flex:0 0 auto; width:22px; height:22px; display:grid; place-items:center; margin-top:1px; }
+  .toast-icon svg { display:block; width:22px; height:22px; }
   .toast-body { flex:1 1 auto; min-width:0; }
   .toast-title { display:block; font-size:14px; font-weight:600; line-height:1.5; word-break:break-word; }
   .toast-message { margin:2px 0 0; font-size:13px; color:var(--muted); word-break:break-word; }
   .toast-close { flex:0 0 auto; width:24px; height:24px; display:grid; place-items:center; border:0; border-radius:8px; background:transparent; color:var(--muted); font-size:16px; line-height:1; cursor:pointer; padding:0; }
   .toast-close:hover, .toast-close:focus-visible { background:#f2f4f7; color:var(--text); opacity:1; }
-  .toast-progress { position:absolute; left:0; right:0; bottom:0; height:3px; transform-origin:left center; transform:scaleX(1); background:currentColor; }
   .toast-success { border-color:#abefc6; }
-  .toast-success .toast-icon { background:#ecfdf3; color:#067647; }
-  .toast-success .toast-progress { color:#067647; }
   .toast-error { border-color:#fecdca; }
-  .toast-error .toast-icon { background:#fef3f2; color:#b42318; }
-  .toast-error .toast-progress { color:#b42318; }
   .toast-warning { border-color:#fedf89; }
-  .toast-warning .toast-icon { background:#fffaeb; color:#b54708; }
-  .toast-warning .toast-progress { color:#b54708; }
   .toast-info { border-color:#b2ddff; }
-  .toast-info .toast-icon { background:#eff8ff; color:var(--accent); }
-  .toast-info .toast-progress { color:var(--accent); }
 
   /* ===== 可读性优化：内联样式抽取（原视频面板 / API Key 面板的 style=""） ===== */
   .v-row-between { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:14px; }

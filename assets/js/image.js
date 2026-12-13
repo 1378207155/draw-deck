@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { API_AGNES, API_CF, API_MS, API_SENSE, compressImage, currentSize, genLoaderHTML, getKey, getPicker, isAll, isCFKey, isMSKey, keyCFAccount, keyForModel, MODEL_AGNES_21, MODEL_AGNES_25, MODEL_CF_KLEIN_4B, MODEL_CF_KLEIN_9B, MODEL_SENSE, modelLabel, msModelId, PROMPT_MAX_AGNES, PROMPT_MAX_CF_FLUX, PROMPT_MAX_MS, promptLimitFor, refImageSupported, rerollLoader, saveKeysNow, scrollImagePanelToBottom, selectedModels, showErr, showToast, sleepStoppable, truncatePrompt, updateBtn } from './common.js';
+import { API_AGNES, API_CF, API_MS, API_SENSE, compressImage, currentSize, genLoaderHTML, getKey, getPicker, isCFKey, isMSKey, keyCFAccount, keyForModel, MODEL_AGNES_21, MODEL_AGNES_25, MODEL_CF_KLEIN_4B, MODEL_CF_KLEIN_9B, MODEL_SENSE, modelLabel, msModelId, PROMPT_MAX_AGNES, PROMPT_MAX_CF_FLUX, PROMPT_MAX_MS, promptLimitFor, refImageSupported, rerollLoader, saveKeysNow, scrollImagePanelToBottom, selectedModels, showErr, showToast, sleepStoppable, truncatePrompt, updateBtn } from './common.js';
 import { downloadImage, showRefLightbox } from './viewer.js';
 import { i2iGenerate, stopBatch } from './batch.js';
 
@@ -246,9 +246,12 @@ async function genOne(modelKey, prompt, size, k, signal) {
     fd.append('prompt', prompt);
     fd.append('width', String(w));
     fd.append('height', String(h));
-    // 参考图（图生图）：input_image_0 二进制，官方限制小于 512x512（refImageToBlob 自动缩放）
-    if (state._refImage && !isAll()) {
-      fd.append('input_image_0', await refImageToBlob(state._refImage, 512), 'ref.png');
+    // 参考图（图生图/多参考图编辑）：相册多张按 input_image_0、input_image_1… 依次发送，
+    // 每张缩到 512x512 以内（官方限制），并行转换；CF 官方上限 4 张，超出取前 4 张
+    // 多选时只要本模型（CF）支持参考图就发送，不支持的模型各自不发
+    if (state._refImage) {
+      const blobs = await Promise.all(state.refImages.slice(0, 4).map(function (r) { return refImageToBlob(r.url, 512); }));
+      blobs.forEach(function (b, i) { fd.append('input_image_' + i, b, 'ref-' + i + '.png'); });
     }
     r = await fetch(endpoint, {
       method: 'POST',
@@ -299,7 +302,7 @@ async function genOne(modelKey, prompt, size, k, signal) {
     }
     // Qwen-Image-2.1 / MiniMax-H3-Image 支持参考图（图生图）：顶层 image_url 字段，值直接是 URL/Base64 字符串（单图）或字符串数组（多图）
     // 参考图缩到 ≤2048 再发（Qwen-Image-2.1 输入图上限 2048x2048，原始大图会被拒）
-    if ((modelKey === 'msQwen21' || modelKey === 'msMmh3') && state._refImage && !isAll()) {
+    if ((modelKey === 'msQwen21' || modelKey === 'msMmh3') && state._refImage) {
       reqBody.image_url = await refImageToDataUrl(state._refImage, 2048);
     }
     const r = await fetch(endpoint, {
@@ -345,12 +348,17 @@ async function genOne(modelKey, prompt, size, k, signal) {
   let modelName, endpoint, body;
   if (sense) {
     modelName = MODEL_SENSE;
-    const hasRef = !!( state._refImage && !isAll() );
+    const hasRef = !!state._refImage;
     // 参考图（图生图）走独立的 /images/edits 端点；纯文生图走 /images/generations
     endpoint = baseUrl + '/v1/images/' + (hasRef ? 'edits' : 'generations');
     body = { model: modelName, prompt, size, watermark: false, prompt_extend: true, response_format: 'url' };
-    // 参考图：images 对象数组，每项含 image_url，第 1 张为主编辑图（最多 5 张）；商汤只认 png/jpeg，先转 PNG
-    if (hasRef) body.images = [{ image_url: await toPngDataUrl(state._refImage) }];
+    // 参考图：images 对象数组，每项含 image_url，第 1 张为主编辑图；商汤只认 png/jpeg，先转 PNG
+    // 商汤参考图最多 5 张（官方上限）：发相册参考图，超出取前 5 张
+    if (hasRef) {
+      body.images = await Promise.all(state.refImages.slice(0, 5).map(async function (r) {
+        return { image_url: await toPngDataUrl(r.url) };
+      }));
+    }
   } else {   // agnes
     modelName = modelKey === 'agnes25' ? MODEL_AGNES_25 : MODEL_AGNES_21;
     // 直连上游走 /v1/，走同源转发走 /agnes/v1/（Functions 去掉 /agnes 前缀）
@@ -361,8 +369,10 @@ async function genOne(modelKey, prompt, size, k, signal) {
     const ag = agnesSizeFor(size);
     body = { model: modelName, prompt, size: ag.size, extra_body: { response_format: 'url' } };
     if (ag.ratio) body.ratio = ag.ratio;
-    // 参考图（图生图/多图合成，Agnes 2.0 支持）——仅单模型模式生效，全部模式不传参考图
-    if (state._refImage && !isAll()) body.extra_body.image = [state._refImage];
+    // 参考图（图生图/多图合成，Agnes 2.0 支持）——多选时只要 Agnes 被选中就发送
+    // Agnes 文档：image 是顶层字段（与 model/prompt/extra_body 同级），string[] 支持公共 URL 或 Data URI Base64，
+    // 多图合成时传多张（Agnes 上限 6 张，前端 refImageLimit 已裁）；放 extra_body 里会被上游忽略
+    if (state._refImage) body.image = state.refImages.map(r => r.url);
   }
   const hdrs = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + k };
   let resp = await fetch(endpoint, {
@@ -502,18 +512,11 @@ async function generate() {
   let prompt = promptForGeneration();
   if (!prompt) { showErr('请填写提示词'); return; }
 
-  // 生成即记录到提示词库（原始提示词，不含自动追加的质量词）
+  // 生成即记录到提示词库
   addToLib(prompt);
 
   // 参考图仅在「单选 Agnes」时生效；其余情形（多选/非 Agnes）已在勾选切换时静默清除，这里再兜底清一次（不弹提示）
   if (typeof pruneRefForSelection === 'function') pruneRefForSelection();
-
-  // 聊天式展示用：原始提示词（不含自动追加的质量词）
-  const displayPrompt = prompt;
-  // 自动在提示词末尾（底部）补充质量词兜底
-  if (!/masterpiece/i.test(prompt)) {
-    prompt = prompt.replace(/[,.，。]+$/, '') + ', masterpiece, best quality, highly detailed';
-  }
 
   const size = currentSize();
   const btn = document.getElementById('btnGen');
@@ -546,7 +549,7 @@ async function generate() {
   promptWrap.className = 'chat-prompt-wrap';
   const promptEl = document.createElement('div');
   promptEl.className = 'chat-prompt';
-  promptEl.textContent = displayPrompt;   // 单一文字：默认两行截断，悬停时自身变为可滚动卡片
+  promptEl.textContent = prompt;   // 单一文字：默认两行截断，悬停时自身变为可滚动卡片
   promptWrap.appendChild(promptEl);
   msg.appendChild(promptWrap);
   const grid = document.createElement('div');
@@ -665,14 +668,13 @@ function stopGen() {
   sb.disabled = true; sb.title = '正在停止…'; sb.setAttribute('aria-label', '正在停止…');   // 停止中：禁用防重复点击，generate() 收尾时恢复
 }
 
-// ---------- 参考图（Agnes 图生图，文生图/图生图通用；文生图最多一张） ----------
+// ---------- 参考图（Agnes 图生图，文生图/图生图通用；文生图张数按所选模型限） ----------
 // 即梦式：点输入框左下角「＋」选择，或直接把图片拖进大输入框；选中后在左侧相册列以拍立得卡片显示
 
 const refFileInput = document.getElementById('refFile');
 if (refFileInput) {
   refFileInput.addEventListener('change', () => {
-    const max = (typeof state._genMode !== 'undefined' && state._genMode !== 'i2i') ? 1 : undefined;   // 文生图：最多一张
-    if (refFileInput.files.length) addRefImages(refFileInput.files, max);
+    if (refFileInput.files.length) addRefImages(refFileInput.files, refImageLimit());
     refFileInput.value = '';
   });
 }
@@ -683,31 +685,43 @@ if (composerEl) {
   composerEl.addEventListener('drop', e => {
     const files = e.dataTransfer.files;
     if (!files.length) return;
-    if (typeof state._genMode !== 'undefined' && state._genMode === 'i2i') {
-      addRefImages(files);   // 图生图：多图
-    } else {
-      addRefImages(files, 1);   // 文生图：图生图式添加，但最多一张
-    }
+    addRefImages(files, refImageLimit());   // 图生图不限；文生图按所选模型（Agnes 6 / 商汤 5 / CF Klein 4 / 其它 1 张）
   });
 }
-// 文生图：相册里唯一的参考图同步到 state._refImage（Agnes 图生图生成用）；图生图模式不占用 state._refImage
+// 单个模型的参考图上限（null = 不支持参考图）
+function refLimitForModel(mk) {
+  if (mk === 'agnes21' || mk === 'agnes25') return 6;
+  if (mk === 'sensenova') return 5;
+  if (mk === 'cfKlein4b' || mk === 'cfKlein9b') return 4;
+  if (mk === 'msFibo' || mk === 'msQwen21' || mk === 'msMmh3') return 1;
+  return null;
+}
+// 文生图参考图张数上限：图生图不限；文生图取所有「支持参考」的选中模型上限的最小值
+// （保证每个支持模型都能收到相册全部图）；没选支持模型时维持 1 张（图留在相册但不发送）
+function refImageLimit() {
+  if (typeof state._genMode !== 'undefined' && state._genMode === 'i2i') return undefined;
+  const limits = selectedModels().map(refLimitForModel).filter(function (l) { return l !== null; });
+  if (!limits.length) return 1;
+  return Math.min.apply(null, limits);
+}
+// 发送引用 _refImage 的唯一推导入口：按「模式 + 选中模型 + 相册」整体重算，
+// 避免"切走再切回"后残留 null（或旧值）导致相册有图却不发送。
+// 图生图不占用 _refImage（批量流程直接用相册）；文生图只要「任一选中模型支持参考图」就取相册第 1 张
+// （作为"发送参考"标志）——生成时各模型按自身支持情况决定是否发送（不支持的模型不发送）
+// 相册 state.refImages 本身不动（切模型/切模式都不删图，图生图仍可用）
 function syncRefImageFromAlbum() {
-  if (typeof state._genMode !== 'undefined' && state._genMode === 'i2i') return;
-  state._refImage = state.refImages.length ? state.refImages[0].url : null;
+  if (typeof state._genMode !== 'undefined' && state._genMode === 'i2i') { state._refImage = null; return; }
+  const anyRef = selectedModels().some(function (m) { return refLimitForModel(m) !== null; });
+  state._refImage = (anyRef && state.refImages.length) ? state.refImages[0].url : null;
 }
-// 参考图只在「单选 Agnes / 商汤 / Qwen-Image / Fibo / CF Klein」时随文生图请求发送；
-// 不满足（多选/其它模型）时只清掉发送引用 _refImage，保留相册 state.refImages——切到图生图仍可用
-function pruneRefForSelection() {
-  const sels = selectedModels();
-  const singleRef = sels.length === 1 && (sels[0] === 'agnes21' || sels[0] === 'agnes25' || sels[0] === 'msFibo' || sels[0] === 'sensenova' || sels[0] === 'msQwen21' || sels[0] === 'msMmh3' || sels[0] === 'cfKlein4b' || sels[0] === 'cfKlein9b');
-  if (!singleRef) state._refImage = null;
-}
+// 兼容旧调用名：模型勾选变化后重算发送引用（相册保留）
+function pruneRefForSelection() { syncRefImageFromAlbum(); }
 
 // ---------- 图生图：参考图相册堆叠（即梦式：拍立得卡片随机微斜、悬浮展开、查看全部） ----------
 
 let refExpandTimer = null;
 
-// 相册列显示：图生图始终显示；文生图与图生图一致——模型支持参考图时就有卡片添加位（最多一张）
+// 相册列显示：图生图始终显示；文生图与图生图一致——模型支持参考图时就有卡片添加位（张数按所选模型限）
 function syncRefColVisibility() {
   const refCol = document.getElementById('refCol');
   if (!refCol) return;
@@ -716,25 +730,30 @@ function syncRefColVisibility() {
   refCol.hidden = !ok;
 }
 
-// 文生图最多一张参考图：从图生图切回文生图时，多余的裁掉
+// 文生图参考图张数上限：从图生图切回文生图时，多余的裁掉（Agnes 6 / 商汤 5 / CF Klein 4 / 其它 1 张）
 function capRefImagesForMode() {
   if (typeof state._genMode === 'undefined' || state._genMode === 'i2i') return;
-  if (state.refImages.length > 1) {
-    state.refImages.length = 1;
+  const max = refImageLimit();
+  if (max && state.refImages.length > max) {
+    state.refImages.length = max;
     syncRefImageFromAlbum();
     renderRefThumbs();
   }
 }
 function triggerRefAdd() {
-  // 文生图/图生图统一走图生图式卡片添加（同一个多选框）；文生图的上限 1 张在 addRefImages 里裁掉
+  // 文生图/图生图统一走图生图式卡片添加（同一个多选框）；文生图的张数上限在 addRefImages 里按所选模型裁掉
   if (refFileInput) refFileInput.click();
 }
 async function addRefImages(files, max) {
   let list = Array.from(files).filter(f => f.type.startsWith('image/'));
   if (!list.length) return;
-  if (max) {   // 文生图：上限 1 张，达到上限时用新图替换
-    if (state.refImages.length >= max) state.refImages.length = 0;
-    list = list.slice(0, max - state.refImages.length);
+  if (max) {   // 文生图：按所选模型限张数
+    if (state.refImages.length >= max) {
+      if (max === 1) state.refImages.length = 0;   // 单张模式：新图替换旧图
+      else { showToast({ type: 'warning', title: '最多添加 ' + max + ' 个图片' }); return; }   // 多张模式：不覆盖已有图
+    } else {
+      list = list.slice(0, max - state.refImages.length);
+    }
   }
   for (const f of list) {
     try {
@@ -887,12 +906,15 @@ const DL_ACT_BTN_HTML = '<button type="button" class="slot-act" data-act="dl" da
 const PREVIEW_ACT_BTN_HTML = '<button type="button" class="slot-act" data-act="preview" data-tip="预览大图" aria-label="预览大图"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg></button>';
 const SLOT_ACTS_HTML = '<div class="slot-acts">' + REF_ACT_BTN_HTML + DL_ACT_BTN_HTML + '</div>';
 
-// 用作参考图：把生成图 URL 直接加入参考图相册（与文件上传同规则：文生图最多 1 张、达上限替换；
-// 模型不支持时由 pruneRefForSelection 静默移除，此时给警告提示；成功不提示）
+// 用作参考图：把生成图 URL 直接加入参考图相册（与文件上传同规则：文生图张数按所选模型，
+// 单张模式达上限替换、多张模式达上限提示；模型不支持时由 pruneRefForSelection 静默移除并提示；成功不提示）
 function useAsRefImage(url) {
   if (!url) return;
-  const max = (typeof state._genMode !== 'undefined' && state._genMode !== 'i2i') ? 1 : undefined;
-  if (max && state.refImages.length >= max) state.refImages.length = 0;
+  const max = refImageLimit();
+  if (max && state.refImages.length >= max) {
+    if (max === 1) state.refImages.length = 0;   // 单张模式：新图替换旧图
+    else { showToast({ type: 'warning', title: '最多添加 ' + max + ' 个图片' }); return; }   // 多张模式：不覆盖已有图
+  }
   state.refImages.push({ url: url, rotate: (Math.random() * 6 - 3).toFixed(1) + 'deg' });
   syncRefImageFromAlbum();
   if (typeof pruneRefForSelection === 'function') pruneRefForSelection();
