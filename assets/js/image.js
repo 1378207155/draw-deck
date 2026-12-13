@@ -687,6 +687,22 @@ if (composerEl) {
     if (!files.length) return;
     addRefImages(files, refImageLimit());   // 图生图不限；文生图按所选模型（Agnes 6 / 商汤 5 / CF Klein 4 / 其它 1 张）
   });
+  // Ctrl+V 粘贴图片：剪贴板里的图片直接加入参考图相册（与选文件/拖拽同规则：图生图不限，文生图按所选模型限张数）
+  composerEl.addEventListener('paste', e => {
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    const files = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.type && it.type.startsWith('image/')) {
+        const f = it.getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (!files.length) return;   // 剪贴板没有图片：保持普通文本粘贴
+    e.preventDefault();          // 有图片：不落入输入框，直接作为参考图添加
+    addRefImages(files, refImageLimit());
+  });
 }
 // 单个模型的参考图上限（null = 不支持参考图）
 function refLimitForModel(mk) {
